@@ -33,7 +33,6 @@ import { formatTHB, formatThaiDate } from '../utils/formatters';
 import { markNotificationRead } from '../services/systemService';
 
 export type NavRoute =
-  | 'dashboard'
   | 'annual_report'
   | 'notifications'
   | 'pos'
@@ -66,7 +65,6 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: 'Overview',
     items: [
-      { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'annual_report', label: 'สรุปยอดขายประจำปี', icon: TrendingUp },
     ],
   },
@@ -181,7 +179,7 @@ export function AppShell({ activeRoute, onNavigate, children }: AppShellProps) {
         <div className="h-16 px-4 flex items-center justify-between border-b border-[#101014]/10 dark:border-white/10">
           {!collapsed && (
             <button
-              onClick={() => handleNav('dashboard')}
+              onClick={() => handleNav('annual_report')}
               className="flex items-center gap-2.5 text-left cursor-pointer"
             >
               <div className="w-8 h-8 rounded-lg bg-[#101014] dark:bg-[#C9A45C] text-[#C9A45C] dark:text-[#101014] flex items-center justify-center shrink-0">

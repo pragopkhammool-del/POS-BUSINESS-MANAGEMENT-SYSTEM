@@ -3,7 +3,6 @@ import { AuthProvider } from './contexts/AuthContext';
 import { StoreDataProvider } from './contexts/StoreDataContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppShell, type NavRoute } from './layouts/AppShell';
-import { DashboardPage } from './pages/DashboardPage';
 import { PosPage } from './pages/PosPage';
 import { WholesalePage } from './pages/WholesalePage';
 import { ProductsPage } from './pages/ProductsPage';
@@ -24,12 +23,10 @@ import { SettingsPage } from './pages/SettingsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 
 function AppRouter() {
-  const [activeRoute, setActiveRoute] = useState<NavRoute>('dashboard');
+  const [activeRoute, setActiveRoute] = useState<NavRoute>('annual_report');
 
   const renderPage = () => {
     switch (activeRoute) {
-      case 'dashboard':
-        return <DashboardPage onNavigate={setActiveRoute} />;
       case 'annual_report':
         return <AnnualDashboardPage />;
       case 'notifications':
