@@ -1,0 +1,1690 @@
+# MASTER PROMPT: LUXURY WATCH POS & BUSINESS MANAGEMENT SYSTEM — FIREBASE EDITION
+
+## 1. เป้าหมายการพัฒนาระบบ
+
+Act as a Senior Full Stack Developer, Firebase Architect, Software Engineer, Business Analyst, Financial System Specialist and Professional UI/UX Designer.
+
+จงสร้าง Web Application สำหรับบริหารธุรกิจร้านจำหน่ายนาฬิกาหรู นาฬิกาขายปลีก นาฬิกาขายส่ง อะไหล่ และส่วนประกอบนาฬิกา แบบครบวงจร
+
+ชื่อระบบ:
+
+**LUXURY WATCH — POS & BUSINESS MANAGEMENT SYSTEM**
+
+ใช้ข้อมูลจากไฟล์ Excel ที่แนบมาชื่อ `สำคัญรายงานจัดการงบปี 2569.xlsx` เป็นข้อมูลต้นทางในการพัฒนาระบบ
+
+ตรวจสอบทุกชีต ทุกคอลัมน์ สูตรคำนวณ รายการสินค้า รายชื่อลูกค้า ราคาขาย รายรับ รายจ่าย และประวัติธุรกรรม
+
+เปลี่ยนกระบวนการทำงานจาก Excel มาเป็น Web Application ที่ใช้งานได้จริง โดยรักษาข้อมูลเดิมและเพิ่มประสิทธิภาพการทำงาน
+
+ข้อกำหนดสำคัญ:
+
+- ใช้ Firebase Cloud Firestore เป็นฐานข้อมูลหลักเพียงระบบเดียว
+- ยกเลิก Supabase ทั้งหมด
+- ไม่ใช้ PostgreSQL
+- ไม่ใช้ Supabase SDK
+- ไม่ใช้ SQL Migration
+- ไม่ใช้ LocalStorage เป็นฐานข้อมูลหลัก
+- ไม่ใช้ Mock Data หรือ Demo Data ในระบบ Production
+- ทุกหน้าต้องเชื่อมต่อข้อมูลจริงจาก Firebase
+- ทุกเมนู ทุกปุ่ม และทุกฟังก์ชันต้องสามารถใช้งานได้จริง
+- รองรับ Add, Edit, Delete, Update, Select, Search, Filter และ Get Data ตามสิทธิ์ผู้ใช้งาน
+
+หากเป็นการพัฒนาต่อจาก Source Code เดิม ให้ตรวจสอบและแก้ไขทุกไฟล์ที่เกี่ยวข้องกับ Supabase โดยรักษา UI และฟังก์ชันทางธุรกิจเดิมไว้
+
+ห้ามลบข้อมูลจากฐานข้อมูลเดิมก่อนตรวจสอบการย้ายข้อมูลสำเร็จ
+
+## 2. Technology Stack
+
+Frontend:
+
+- React
+- TypeScript
+- Vite
+- Tailwind CSS
+- shadcn/ui
+- Lucide React
+- Recharts
+- TanStack Query
+- React Hook Form
+- Zod
+
+Firebase Services:
+
+- Firebase Cloud Firestore
+- Firebase Authentication
+- Firebase Cloud Storage
+- Firebase Cloud Functions
+- Firebase Cloud Messaging
+- Firebase App Check
+- Firebase Hosting
+- Firebase Security Rules
+- Firebase Emulator Suite
+
+เพิ่มเติม:
+
+- SheetJS สำหรับ Import และ Export Excel
+- PDF Generator รองรับภาษาไทย
+- Barcode Scanner
+- QR Code Generator
+- Progressive Web Application (PWA)
+
+รองรับ Deploy ผ่าน Firebase Hosting, Cloudflare Pages, Vercel และ Netlify โดย Backend ยังคงใช้ Firebase
+
+## 3. การออกแบบ UI/UX
+
+ออกแบบระบบให้ดูหรูหราเหมาะกับร้านนาฬิการะดับพรีเมียม
+
+Design Concept:
+
+Luxury Minimalist Business Dashboard
+
+Premium Watch Boutique
+
+Modern Retail Management
+
+Color Palette:
+
+- Luxury Black: #101014
+- Champagne Gold: #C9A45C
+- Ivory White: #F5F3EE
+- Graphite: #24262C
+- Emerald Green: #16866D
+- Warning: #F59E0B
+- Danger: #DC2626
+
+ใช้ฟอนต์ Noto Sans Thai หรือ Sarabun สำหรับภาษาไทย และ Inter หรือ Manrope สำหรับภาษาอังกฤษ
+
+องค์ประกอบการออกแบบ:
+
+- Premium Card Layout
+- Rounded Corners
+- Subtle Gold Border
+- Soft Shadow
+- Modern Typography
+- Glass Effect เฉพาะจุด
+- Skeleton Loading
+- Smooth Animation
+- Hover Effect
+- Light Mode
+- Dark Mode
+
+ใช้พื้นที่หน้าจออย่างคุ้มค่า ไม่สร้างช่องว่างขนาดใหญ่โดยไม่จำเป็น
+
+จัดสัดส่วนตัวเลข กราฟ ตาราง ปุ่ม และฟอร์มให้สมดุล
+
+รองรับ Responsive ทุกขนาดหน้าจอ ตั้งแต่ 320px ถึง 4K
+
+Desktop:
+
+- Sidebar ด้านซ้าย ย่อและขยายได้
+- Top Navigation Bar
+- Dashboard แสดง KPI 4-6 คอลัมน์ตามความกว้าง
+- ตารางข้อมูลเต็มพื้นที่
+- POS แสดงสินค้าและตะกร้าควบคู่กัน
+
+Tablet:
+
+- Collapsible Sidebar
+- Dashboard 2-3 คอลัมน์
+- รองรับ Touch Screen
+
+Mobile:
+
+- แสดงผลเหมือน Mobile Application
+- Bottom Navigation Bar
+- เมนูหน้าหลัก ขายสินค้า คลังสินค้า รายงาน และเพิ่มเติม
+- Floating Action Button
+- Bottom Sheet
+- Sticky Checkout Button
+- ตารางเปลี่ยนเป็น Card เมื่อหน้าจอมีพื้นที่จำกัด
+- ปุ่มกดง่าย เหมาะกับนิ้วมือ
+- ไม่มี Horizontal Overflow ทั้งหน้า
+
+## 4. Main Navigation
+
+แบ่งเมนูออกเป็นหมวดหมู่
+
+**Overview**
+
+- Dashboard
+- การแจ้งเตือน
+- ประวัติการทำรายการ
+
+**Sales Management**
+
+- ขายหน้าร้าน POS
+- ขายส่งสินค้า
+- รายการขายทั้งหมด
+- ใบเสนอราคา
+- ใบสั่งขาย
+- ใบส่งสินค้า
+- คืนสินค้า
+
+**Inventory Management**
+
+- จัดการสินค้า
+- รับเข้าสินค้า
+- ส่งออกสินค้า
+- สินค้าคงเหลือ
+- ตรวจนับสต๊อก
+- โอนย้ายสินค้า
+- Stock Card
+- สินค้าใกล้หมด
+
+**Customer Management**
+
+- จัดการลูกค้า
+- จัดการผู้จำหน่าย
+- ราคาขายเฉพาะลูกค้า
+- ตารางเปรียบเทียบราคา
+- ประวัติการซื้อ
+- ลูกหนี้และเครดิต
+
+**Financial Management**
+
+- รายรับ
+- รายจ่าย
+- รับชำระเงิน
+- เจ้าหนี้
+- ต้นทุนสินค้า
+- กำไรขาดทุน
+- กระแสเงินสด
+- วางแผนงบประมาณ
+- ปิดงวดบัญชี
+
+**Documents**
+
+- ใบเสนอราคา
+- ใบสั่งซื้อ
+- ใบส่งสินค้า
+- ใบแจ้งหนี้
+- ใบเสร็จรับเงิน
+- ใบรับสินค้า
+- ใบเบิกสินค้า
+
+**Reports & Settings**
+
+- รายงานรายวัน
+- รายงานรายสัปดาห์
+- รายงานรายเดือน
+- รายงานรายปี
+- รายงานรายลูกค้า
+- รายงานรายสินค้า
+- Import Excel
+- Export Excel
+- จัดการผู้ใช้งาน
+- ตั้งค่าระบบ
+
+## 5. Executive Dashboard
+
+สร้าง Dashboard ระดับผู้บริหารที่สวยงามและแสดงข้อมูลจริงแบบ Real-time จาก Firestore
+
+KPI Cards ประกอบด้วย:
+
+- ยอดขายวันนี้
+- ยอดขายเมื่อวาน
+- ยอดขายสัปดาห์นี้
+- ยอดขายเดือนนี้
+- ยอดขายปีนี้
+- ยอดขายรวมทั้งหมด
+- รายรับที่ได้รับเงินจริง
+- ยอดขายเงินสด
+- ยอดขายเครดิต
+- ยอดลูกหนี้ค้างชำระ
+- ยอดลูกหนี้เกินกำหนด
+- ยอดซื้อสินค้า
+- ต้นทุนสินค้าที่ขาย
+- กำไรขั้นต้น
+- กำไรสุทธิจากข้อมูลที่บันทึกครบ
+- ค่าใช้จ่ายทั้งหมด
+- จำนวนสินค้ารับเข้า
+- จำนวนสินค้าขายออก
+- จำนวนสินค้าคงเหลือ
+- มูลค่าสินค้าคงเหลือ
+- จำนวนสินค้าใกล้หมด
+- จำนวนลูกค้า
+
+แสดงเปอร์เซ็นต์เปรียบเทียบกับช่วงเวลาก่อนหน้า พร้อมลูกศรเพิ่มขึ้นหรือลดลง หากยอดช่วงก่อนเป็นศูนย์ให้แสดงว่าไม่มีฐานเปรียบเทียบ
+
+สร้างกราฟ:
+
+1. ยอดขายรายวัน
+2. ยอดขายรายสัปดาห์
+3. ยอดขายรายเดือน 12 เดือน
+4. ยอดขายรายปี
+5. เปรียบเทียบยอดซื้อและยอดขาย
+6. เปรียบเทียบรายรับและรายจ่าย
+7. กำไรขั้นต้นและกำไรสุทธิ
+8. สัดส่วนเงินสดและเครดิต
+9. ลูกค้ายอดซื้อสูงสุด Top 10
+10. สินค้าขายดี Top 10
+11. จำนวนสินค้ารับเข้าและส่งออก
+12. มูลค่าสินค้าคงเหลือ
+13. ลูกหนี้ค้างชำระ
+14. ปฏิทิน Heatmap แสดงยอดขายรายวัน
+15. รายการธุรกรรมล่าสุด
+
+ตัวกรอง:
+
+- วันนี้
+- เมื่อวาน
+- 7 วันล่าสุด
+- สัปดาห์นี้
+- สัปดาห์ก่อน
+- เดือนนี้
+- เดือนก่อน
+- ไตรมาส
+- ปีนี้
+- ปีก่อน
+- กำหนดช่วงวันที่เอง
+- ลูกค้า
+- สินค้า
+- ประเภทสินค้า
+- ช่องทางขาย
+- วิธีชำระเงิน
+- สาขา
+
+เมื่อเปลี่ยนตัวกรอง ตัวเลข กราฟ และตารางที่เกี่ยวข้องทั้งหมดต้องเปลี่ยนพร้อมกัน
+
+ห้ามใช้ตัวเลข Hardcode
+
+## 6. Product Management
+
+สร้างระบบจัดการสินค้าโดยนำเข้าจากข้อมูลสินค้าใน Excel จริง
+
+ข้อมูลสินค้า:
+
+- Product ID
+- SKU
+- Barcode
+- QR Code
+- ชื่อสินค้า
+- รุ่นสินค้า
+- แบรนด์
+- ประเภท
+- สี
+- รูปแบบ
+- Serial Number
+- หน่วยนับ
+- ราคาซื้อ
+- ราคาทุน
+- ราคาขายปลีก
+- ราคาขายส่งมาตรฐาน
+- ราคาขายขั้นต่ำ
+- จำนวนคงเหลือ
+- จำนวนจอง
+- จำนวนพร้อมขาย
+- Min Stock
+- สถานที่จัดเก็บ
+- รูปภาพสินค้าหลายรูป
+- ระยะเวลารับประกัน
+- รายละเอียดสินค้า
+- สถานะสินค้า
+
+ใช้ชื่อสินค้าและรุ่นตาม Excel ต้นฉบับโดยไม่เปลี่ยนชื่อโดยพลการ
+
+ตัวอย่าง:
+
+- N;01
+- N;03
+- N;55(ทอง)
+- N;55(เงิน)
+- N;55(สี)
+- N;55(ไม้)
+- N;61(เงิน+ท+ไม้)
+- N;62(เงิน+ท+ไม้)
+- N;64(เงิน+ท+ไม้)
+- N;66(เงิน+ท+ไม้)
+- เครื่องถ่าน
+
+รองรับสินค้าแบบ Grid View และ Table View
+
+จัดเก็บรูปภาพจริงใน Firebase Cloud Storage และบันทึก Storage Path ลง Firestore
+
+รองรับเพิ่ม แก้ไข ค้นหา กรองข้อมูล ปิดการขาย และพิมพ์ Barcode
+
+## 7. Customer Management
+
+นำเข้ารายชื่อลูกค้าและชื่อร้านค้าจาก Excel ทั้งหมด
+
+ข้อมูลลูกค้า:
+
+- รหัสลูกค้า
+- ชื่อลูกค้า
+- ชื่อร้านค้า
+- ชื่อผู้ติดต่อ
+- เบอร์โทรศัพท์
+- LINE ID
+- อีเมล
+- ที่อยู่
+- ที่อยู่จัดส่ง
+- เลขประจำตัวผู้เสียภาษี
+- กลุ่มลูกค้า
+- ประเภทราคา
+- วงเงินเครดิต
+- ระยะเวลาเครดิต
+- ยอดค้างชำระ
+- ยอดซื้อสะสม
+- วันที่ซื้อล่าสุด
+- สถานะลูกค้า
+- หมายเหตุ
+
+ประเภทลูกค้า:
+
+- ลูกค้าหน้าร้าน
+- ลูกค้าขายปลีก
+- ลูกค้าขายส่ง
+- ตัวแทนจำหน่าย
+- ลูกค้าออนไลน์
+- ลูกค้า VIP
+
+สร้างหน้า Customer Profile
+
+แสดงประวัติการซื้อ ราคาพิเศษ ยอดซื้อสะสม ยอดค้างชำระ เอกสาร และกราฟยอดซื้อรายเดือน
+
+สามารถดูรายละเอียดธุรกรรมของลูกค้าแต่ละเจ้าแยกกันได้
+
+## 8. Customer Price Matrix
+
+ส่วนนี้เป็นหัวใจสำคัญของระบบ
+
+อ้างอิงข้อมูลจากชีต `ราคาส่งลูกค้า` ใน Excel
+
+สินค้าแต่ละรุ่นสามารถมีราคาขายแตกต่างกันตามลูกค้าแต่ละเจ้า
+
+สร้างตารางราคาแบบ Matrix:
+
+- แถวเป็นสินค้า
+- คอลัมน์เป็นลูกค้า
+- แต่ละช่องเป็นราคาขายเฉพาะลูกค้า
+
+สามารถแก้ไขราคาในตารางได้ตามสิทธิ์
+
+ระบบต้องรองรับ:
+
+- ราคาขายเฉพาะลูกค้าแต่ละราย
+- ราคาขายเฉพาะสินค้าแต่ละรุ่น
+- ราคาตามจำนวนสั่งซื้อ
+- ราคาตามกลุ่มลูกค้า
+- กำหนดวันที่เริ่มต้นและสิ้นสุดราคา
+- เปลี่ยนราคาหลายรายการพร้อมกัน
+- คัดลอกราคาจากลูกค้ารายอื่น
+- เปรียบเทียบราคาขาย
+- คำนวณกำไรต่อหน่วย
+- แจ้งเตือนขายต่ำกว่าต้นทุน
+- ประวัติการเปลี่ยนราคา
+- Import/Export Excel
+
+ตัวอย่างอ้างอิงจาก Prompt เดิม ให้ตรวจสอบกับ Excel จริงก่อนนำเข้า:
+
+สินค้า N;01
+
+- ราคาซื้อ 94 บาท
+- อมรรัตน์ 216 บาท
+- เจ๊ฮั้ว 220 บาท
+- ตี๋แกรนไชน่า 220 บาท
+- VELA SHOP 235 บาท
+- วิทยา 240 บาท
+- นริส 235 บาท
+
+เมื่อเลือกลูกค้าและสินค้า ให้ดึงราคาที่ตรงกันจาก Firestore อัตโนมัติ
+
+ลำดับการเลือกราคา:
+
+1. ราคาพิเศษของลูกค้าและสินค้าที่มีผลในวันขาย
+2. ราคาตามจำนวนที่สั่งซื้อ
+3. ราคาตามกลุ่มลูกค้า
+4. ราคาขายส่งมาตรฐาน
+5. ราคาขายปลีก
+
+ถ้าไม่มีราคาที่กำหนด ให้แจ้งเตือน ห้ามใช้ราคาศูนย์โดยอัตโนมัติ
+
+เมื่อบันทึกการขาย ให้เก็บ Snapshot ราคาขายและราคาทุน ณ วันที่ทำรายการ
+
+การเปลี่ยนราคาปัจจุบันต้องไม่กระทบยอดขายย้อนหลัง
+
+## 9. POS System
+
+สร้างระบบขายหน้าร้านแบบ Point of Sale
+
+หน้าจอ Desktop แบ่งเป็น:
+
+ด้านซ้าย: รายการสินค้า รูปสินค้า ชื่อสินค้า ราคา และจำนวนคงเหลือ
+
+ด้านขวา: ตะกร้าสินค้า ข้อมูลลูกค้า ส่วนลด การชำระเงิน และยอดรวม
+
+ฟังก์ชัน:
+
+- ค้นหาสินค้า
+- สแกน Barcode
+- เลือกประเภทสินค้า
+- เลือกลูกค้า
+- เพิ่มลูกค้าใหม่
+- ดึงราคาเฉพาะลูกค้าอัตโนมัติ
+- เพิ่มและลดจำนวน
+- แก้ไขราคาตามสิทธิ์
+- ส่วนลดต่อรายการ
+- ส่วนลดท้ายบิล
+- ค่าจัดส่ง
+- ค่าบริการ
+- คำนวณยอดรวม
+- พักบิล
+- เรียกบิลที่พักไว้
+- ยกเลิกบิล
+- คืนสินค้า
+- พิมพ์ใบเสร็จ
+- เปิดกะแคชเชียร์
+- ปิดกะแคชเชียร์
+
+รองรับวิธีชำระเงิน:
+
+- เงินสด
+- เงินโอน
+- QR Payment
+- บัตรเครดิต
+- เครดิตร้านค้า
+- เงินมัดจำ
+- แบ่งชำระ
+- ชำระหลายช่องทางในบิลเดียว
+
+หากยังไม่เชื่อมต่อ Payment Gateway ให้เป็นการบันทึกวิธีชำระเงิน ไม่แสดงว่าระบบตรวจสอบการโอนสำเร็จแล้ว
+
+สูตรคำนวณ:
+
+ยอดสินค้า = จำนวน × ราคาขายเฉพาะลูกค้า
+
+ยอดสุทธิ = ยอดสินค้า − ส่วนลด + ค่าจัดส่ง + ค่าบริการ + ภาษีที่เกี่ยวข้อง
+
+ยอดค้างชำระ = ยอดสุทธิ − ยอดรับชำระ
+
+เมื่อยืนยันการขาย ให้เรียก Cloud Function เพื่อบันทึกธุรกรรมและตัดสต๊อกอย่างถูกต้อง
+
+ห้ามให้ Frontend แก้ไขยอดสต๊อกและยอดเงินสำคัญโดยตรง
+
+## 10. Wholesale Sales
+
+สร้างระบบขายส่งสินค้าให้ลูกค้าแต่ละเจ้า
+
+รองรับการขายสินค้าหลายรายการ หลายจำนวน และหลายราคาในเอกสารเดียว
+
+ข้อมูล:
+
+- เลขที่เอกสาร
+- วันที่ขาย
+- ชื่อลูกค้า
+- รายการสินค้า
+- จำนวนสั่งซื้อ
+- ราคาขายเฉพาะลูกค้า
+- จำนวนส่งแล้ว
+- จำนวนค้างส่ง
+- ส่วนลด
+- ค่าจัดส่ง
+- ยอดรวม
+- จำนวนเงินที่ชำระ
+- ยอดค้างชำระ
+- วันครบกำหนดชำระ
+- ที่อยู่จัดส่ง
+- บริษัทขนส่ง
+- Tracking Number
+- หมายเหตุ
+
+สถานะ:
+
+Draft / Confirmed / Preparing / Partial Shipment / Shipped / Completed / Cancelled / Returned
+
+รองรับการส่งสินค้าบางส่วน
+
+ตัวอย่าง:
+
+ลูกค้าสั่ง 100 ชิ้น ส่งครั้งแรก 60 ชิ้น ครั้งที่สอง 40 ชิ้น
+
+ระบบต้องตรวจสอบยอดค้างส่งและตัดสต๊อกตามจำนวนที่ส่งจริง
+
+ห้ามตัดสต๊อกซ้ำระหว่างการสร้างใบขายและใบส่งสินค้า
+
+## 11. Stock In Management
+
+สร้างระบบรับสินค้าเข้าคลัง
+
+- เลขที่เอกสาร
+- วันที่รับเข้า
+- ผู้จำหน่าย
+- เลขใบสั่งซื้อ
+- รายการสินค้า
+- จำนวนรับเข้า
+- ราคาซื้อ
+- ค่าขนส่ง
+- ต้นทุนเพิ่มเติม
+- ต้นทุนรวม
+- ต้นทุนต่อหน่วย
+- คลังสินค้า
+- Serial Number
+- ผู้รับสินค้า
+- รูปภาพประกอบ
+- หมายเหตุ
+
+รองรับการรับสินค้าหลายรายการพร้อมกัน
+
+รองรับรับสินค้าบางส่วนและติดตามยอดค้างรับ
+
+เมื่อยืนยันการรับสินค้า ให้ Cloud Function บันทึก Stock Movement และเพิ่มสต๊อกผ่าน Firestore Transaction
+
+## 12. Stock Out Management
+
+รองรับการส่งออกสินค้า:
+
+- ขายหน้าร้าน
+- ขายส่ง
+- ส่งสินค้าให้ลูกค้า
+- เบิกใช้งาน
+- ส่งซ่อม
+- สินค้าเสียหาย
+- คืนผู้จำหน่าย
+- โอนย้ายคลัง
+- ปรับปรุงยอด
+
+แสดงประวัติการส่งออกแยกตามลูกค้า วันที่ สินค้า และประเภทการส่งออก
+
+รายการที่ไม่ใช่การขายต้องไม่นำไปรวมเป็นรายได้
+
+ห้ามส่งสินค้าเกินจำนวนที่สามารถเบิกได้
+
+เมื่อส่งออกสินค้าให้สร้าง Stock Movement พร้อมเอกสารอ้างอิงทุกครั้ง
+
+## 13. Inventory Management
+
+สร้างระบบคลังสินค้าแบบ Real-time
+
+แสดง:
+
+- ยอดยกมาต้นงวด
+- จำนวนรับเข้า
+- จำนวนขายออก
+- จำนวนเบิกออก
+- จำนวนรับคืน
+- จำนวนปรับเพิ่ม
+- จำนวนปรับลด
+- จำนวนคงเหลือ
+- จำนวนจอง
+- จำนวนพร้อมขาย
+- ราคาทุน
+- มูลค่าสต๊อก
+- Min Stock
+- สถานะสินค้า
+
+สูตร:
+
+ยอดคงเหลือ = ยอดยกมา + รับเข้า + รับคืน + ปรับเพิ่ม − ขายออก − เบิกออก − คืนผู้จำหน่าย − ปรับลด
+
+จำนวนพร้อมขาย = จำนวนคงเหลือ − จำนวนจอง
+
+มูลค่าสต๊อก = ผลรวมจำนวนคงเหลือ × ต้นทุนที่ใช้ประเมินมูลค่า
+
+แสดงสถานะด้วยสี:
+
+- สีเขียว: ปกติ
+- สีเหลือง: ใกล้หมด
+- สีแดง: สินค้าหมด
+- สีม่วง: สินค้าจอง
+- สีเทา: ยกเลิกจำหน่าย
+
+สร้าง Stock Card รายสินค้า
+
+รองรับประวัติการเคลื่อนไหวสินค้า ตรวจนับสต๊อก ปรับปรุงยอด และการอนุมัติ
+
+รองรับยกยอดข้ามเดือนและข้ามปีอัตโนมัติ
+
+สร้าง Monthly Closing สำหรับปิดงวดและควบคุมการแก้ไขย้อนหลัง
+
+## 14. Accounts Receivable & Payment
+
+สร้างระบบลูกหนี้และเครดิต
+
+รองรับ:
+
+- กำหนดวงเงินเครดิต
+- กำหนดระยะเวลาเครดิต
+- รับชำระเต็มจำนวน
+- รับชำระบางส่วน
+- รับชำระหลายใบแจ้งหนี้
+- บันทึกหลักฐานการโอน
+- ออกใบเสร็จ
+- ประวัติการชำระเงิน
+- แจ้งเตือนครบกำหนด
+- แจ้งเตือนเกินกำหนด
+- แจ้งเตือนเกินวงเงินเครดิต
+
+สร้าง Aging Report:
+
+- ยังไม่ครบกำหนด
+- เกินกำหนด 1-30 วัน
+- เกินกำหนด 31-60 วัน
+- เกินกำหนด 61-90 วัน
+- เกินกำหนดมากกว่า 90 วัน
+
+แยกยอดขายเครดิตและยอดรับเงินจริง
+
+การรับชำระหนี้ต้องไม่สร้างยอดขายซ้ำ
+
+ข้อมูลเครดิตย้อนหลังที่ไม่มีหลักฐานการรับชำระ ให้แสดงสถานะรอตรวจสอบ
+
+สร้างระบบเจ้าหนี้และการจ่ายชำระผู้จำหน่ายในลักษณะเดียวกัน
+
+## 15. Income & Expense Management
+
+อ้างอิงชีตรายรับรายจ่ายและรายงานประจำปีจาก Excel
+
+รายรับ:
+
+- ขายหน้าร้าน
+- ขายส่ง
+- รับชำระหนี้
+- ค่าบริการ
+- รายรับอื่นๆ
+
+รายจ่าย:
+
+- ค่าตัวเรือนนาฬิกา
+- ค่ากล่อง
+- ค่าเครื่องนาฬิกา
+- ค่าเข็ม
+- ค่าน็อต
+- ค่ากระจก
+- ค่าอุปกรณ์ประกอบ
+- ค่าขนส่ง
+- ค่า EMS
+- ค่า Flash Express
+- ค่าเช่า
+- ค่าไฟฟ้า
+- ค่าน้ำ
+- เงินเดือนพนักงาน
+- ค่าใช้จ่ายสำนักงาน
+- ค่าใช้จ่ายหน้าร้าน
+- ค่าใช้จ่ายอื่นๆ
+
+สามารถเพิ่มหมวดหมู่ได้เอง
+
+ฟอร์มประกอบด้วย วันที่ ชื่อรายการ ประเภท หมวดหมู่ จำนวนเงิน วิธีชำระเงิน เอกสารอ้างอิง รูปหลักฐาน ผู้บันทึก และหมายเหตุ
+
+เชื่อมโยงรายการรับเงินจากการขายกับระบบการเงินโดยไม่บันทึกยอดซ้ำ
+
+สร้างระบบวางแผนงบประมาณรายเดือนและรายปี เปรียบเทียบงบประมาณกับยอดใช้จริง
+
+## 16. Cost & Profit Calculation
+
+สร้างระบบคำนวณต้นทุนสินค้าและกำไร
+
+รองรับต้นทุน:
+
+- ตัวเรือน
+- กล่อง
+- เครื่องนาฬิกา
+- เข็ม
+- น็อต
+- กระจก
+- ค่าแรงประกอบ
+- ค่าขนส่งเข้า
+- ต้นทุนเพิ่มเติม
+
+รองรับ Bill of Materials สำหรับสินค้าที่ประกอบเอง
+
+สูตร:
+
+ต้นทุนรวมสินค้า = ผลรวมต้นทุนส่วนประกอบและต้นทุนที่เกี่ยวข้อง
+
+ยอดขายสุทธิ = ยอดขายก่อนส่วนลด − ส่วนลด − ยอดขายคืน
+
+กำไรขั้นต้น = ยอดขายสุทธิ − ต้นทุนสินค้าที่ขาย
+
+กำไรสุทธิจากการดำเนินงาน = กำไรขั้นต้น + รายได้อื่น − ค่าใช้จ่ายดำเนินงาน
+
+อัตรากำไรขั้นต้น = กำไรขั้นต้น ÷ ยอดขายสุทธิ × 100
+
+กระแสเงินสดสุทธิ = เงินรับจริง − เงินจ่ายจริง
+
+แสดงส่วนต่างยอดขายกับยอดซื้อเหมือน Excel เดิมแยกต่างหาก ห้ามใช้แทนกำไรสุทธิ
+
+รองรับ Moving Weighted Average และ Specific Identification สำหรับสินค้าที่มี Serial Number
+
+บันทึกราคาทุน ณ วันที่ขาย
+
+หากต้นทุนไม่ครบให้แจ้งเตือน ห้ามใช้ต้นทุนศูนย์แทนข้อมูลที่ไม่ทราบ
+
+จัดเก็บจำนวนเงินใน Firestore เป็นจำนวนเต็มหน่วยสตางค์เพื่อป้องกัน Floating Point Error และกำหนดวิธีปัดเศษให้ชัดเจน
+
+ตัวอย่าง:
+
+216 บาท = 21600 สตางค์
+
+## 17. Reports Center
+
+สร้างรายงานพร้อมตัวกรองและ Export
+
+- รายงานยอดขายรายวัน
+- รายงานยอดขายรายสัปดาห์
+- รายงานยอดขายรายเดือน
+- รายงานยอดขายรายปี
+- รายงานเปรียบเทียบหลายปี
+- รายงานยอดซื้อรายลูกค้า
+- รายงานยอดขายรายสินค้า
+- รายงานจำนวนสินค้ารับเข้า
+- รายงานจำนวนสินค้าส่งออก
+- รายงานจำนวนสินค้าคงเหลือ
+- รายงานยอดขายเงินสด
+- รายงานยอดขายเครดิต
+- รายงานลูกหนี้
+- รายงานเจ้าหนี้
+- รายงานรายรับรายจ่าย
+- รายงานกำไรขาดทุน
+- รายงานกระแสเงินสด
+- รายงานสินค้าขายดี
+- รายงานสินค้าไม่เคลื่อนไหว
+- รายงานภาษีตามการตั้งค่ากิจการ
+
+สร้างรายงาน Matrix ตามรูปแบบ Excel เดิม
+
+แถวเป็นวันที่ 1-31
+
+คอลัมน์เป็นเดือนมกราคมถึงธันวาคม
+
+แสดงยอดรวมรายวัน รายเดือน และรายปี
+
+วันที่ไม่มีจริงในเดือนนั้นให้แสดงช่องว่างหรือขีด
+
+สามารถเลือกปี ลูกค้า สินค้า และประเภทการชำระเงิน
+
+รองรับปี พ.ศ. และ ค.ศ.
+
+กำหนด Timezone Asia/Bangkok
+
+สัปดาห์เริ่มวันจันทร์และสิ้นสุดวันอาทิตย์
+
+สามารถกดกราฟเพื่อ Drill Down ดูรายการธุรกรรมต้นทางได้
+
+Export Excel, CSV และ PDF
+
+## 18. Firestore Database Structure
+
+ออกแบบ Cloud Firestore แบบ NoSQL Document Database
+
+สร้าง Collections ดังต่อไปนี้
+
+**Master Data**
+
+- users
+- roles
+- permissions
+- stores
+- warehouses
+- products
+- productCosts
+- productCategories
+- productImages
+- productSerials
+- productComponents
+- billOfMaterials
+- brands
+- units
+- customers
+- customerGroups
+- customerPrices
+- customerPriceHistory
+- suppliers
+
+**Sales Management**
+
+- sales
+- saleItems
+- salesOrders
+- salesOrderItems
+- salesReturns
+- salesReturnItems
+- quotations
+- quotationItems
+- shipments
+- shipmentItems
+
+**Purchasing Management**
+
+- purchaseOrders
+- purchaseOrderItems
+- goodsReceipts
+- goodsReceiptItems
+- purchaseReturns
+
+**Inventory Management**
+
+- stockOpeningBalances
+- stockBalances
+- stockMovements
+- stockReservations
+- stockAdjustments
+- stockCounts
+- warehouseTransfers
+
+**Financial Management**
+
+- invoices
+- invoiceItems
+- receipts
+- customerPayments
+- paymentAllocations
+- supplierPayments
+- paymentMethods
+- incomeRecords
+- expenseRecords
+- expenseCategories
+- financialTransactions
+- cashRegisterSessions
+- financialPeriods
+- budgets
+
+**Analytics**
+
+- dashboardMetrics
+- dailySummaries
+- weeklySummaries
+- monthlySummaries
+- yearlySummaries
+- customerSummaries
+- productSummaries
+- aggregationJobs
+
+**System Management**
+
+- settings
+- notifications
+- documentSequences
+- importBatches
+- importStaging
+- importErrors
+- attachments
+- auditLogs
+- idempotencyKeys
+
+เลือกใช้ Collection หรือ Subcollection ให้เหมาะสมกับรูปแบบ Query และปริมาณข้อมูล
+
+ห้ามเก็บรายการธุรกรรมทั้งหมดไว้ใน Document เดียว
+
+ทุก Document ที่เกี่ยวข้องต้องมี:
+
+- documentId
+- storeId
+- createdAt
+- updatedAt
+- createdBy
+- updatedBy
+- status
+- schemaVersion
+
+ใช้ Firestore Timestamp และ Server Timestamp สำหรับวันเวลาที่สร้างและแก้ไขรายการ
+
+รักษาความสัมพันธ์ระหว่างเอกสารด้วย Document ID และตรวจสอบความถูกต้องผ่าน Cloud Functions
+
+แยกข้อมูลราคาทุนและข้อมูลสำคัญออกจาก Document ที่ผู้ใช้งานทั่วไปมีสิทธิ์อ่าน
+
+## 19. Firestore Document Schema
+
+สร้างโครงสร้างข้อมูลตัวอย่างต่อไปนี้
+
+**Collection: products**
+
+```json
+{
+  "sku": "PRODUCT-SKU",
+  "name": "ชื่อสินค้าจาก Excel",
+  "categoryId": "category-id",
+  "brandId": "brand-id",
+  "unit": "ชิ้น",
+  "retailPriceSatang": null,
+  "wholesalePriceSatang": null,
+  "minStock": 10,
+  "imagePaths": [],
+  "isActive": true
+}
+```
+
+**Collection: customerPrices**
+
+```json
+{
+  "customerId": "customer-id",
+  "productId": "product-id",
+  "unitPriceSatang": 21600,
+  "minimumQuantity": 1,
+  "effectiveFrom": null,
+  "effectiveTo": null,
+  "isActive": true
+}
+```
+
+**Collection: sales**
+
+```json
+{
+  "documentNumber": "POS-YYYYMM-00001",
+  "customerId": "customer-id",
+  "storeId": "store-id",
+  "warehouseId": "warehouse-id",
+  "saleDate": null,
+  "saleType": "retail",
+  "subtotalSatang": 0,
+  "discountSatang": 0,
+  "shippingSatang": 0,
+  "taxSatang": 0,
+  "grandTotalSatang": 0,
+  "paidAmountSatang": 0,
+  "outstandingSatang": 0,
+  "paymentStatus": "unpaid",
+  "status": "draft"
+}
+```
+
+**Collection: saleItems**
+
+```json
+{
+  "saleId": "sale-id",
+  "productId": "product-id",
+  "productNameSnapshot": "ชื่อสินค้า",
+  "quantity": 10,
+  "unitPriceSatang": 21600,
+  "discountSatang": 0,
+  "lineTotalSatang": 216000
+}
+```
+
+เก็บต้นทุนและกำไรของรายการขายในเอกสารที่จำกัดสิทธิ์แยกต่างหาก
+
+**Collection: stockBalances**
+
+```json
+{
+  "productId": "product-id",
+  "warehouseId": "warehouse-id",
+  "quantityOnHand": 0,
+  "reservedQuantity": 0,
+  "availableQuantity": 0
+}
+```
+
+**Collection: stockMovements**
+
+```json
+{
+  "productId": "product-id",
+  "warehouseId": "warehouse-id",
+  "movementType": "sale_out",
+  "quantity": 10,
+  "quantityChange": -10,
+  "referenceType": "shipment",
+  "referenceId": "shipment-id",
+  "customerId": "customer-id",
+  "movementDate": null
+}
+```
+
+ข้อมูล JSON ทั้งหมดเป็นตัวอย่างโครงสร้าง Schema เท่านั้น ห้ามนำไปสร้างเป็นธุรกรรมจริงใน Production
+
+ใช้ข้อมูลต้นฉบับจาก Excel หรือข้อมูลที่ผู้ใช้บันทึกจริงเท่านั้น
+
+## 20. Firebase Configuration
+
+สร้างไฟล์ `src/lib/firebase.ts`
+
+```typescript
+import { initializeApp, getApps, getApp } from "firebase/app";
+import { getAuth } from "firebase/auth";
+import { getFirestore } from "firebase/firestore";
+import { getStorage } from "firebase/storage";
+import { getFunctions } from "firebase/functions";
+
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID
+};
+
+const app = getApps().length
+  ? getApp()
+  : initializeApp(firebaseConfig);
+
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+export const storage = getStorage(app);
+
+export const functions = getFunctions(
+  app,
+  import.meta.env.VITE_FIREBASE_FUNCTIONS_REGION
+);
+
+export default app;
+```
+
+สร้างไฟล์ `.env.example`
+
+```env
+VITE_FIREBASE_API_KEY=
+VITE_FIREBASE_AUTH_DOMAIN=
+VITE_FIREBASE_PROJECT_ID=
+VITE_FIREBASE_STORAGE_BUCKET=
+VITE_FIREBASE_MESSAGING_SENDER_ID=
+VITE_FIREBASE_APP_ID=
+VITE_FIREBASE_FUNCTIONS_REGION=
+```
+
+ใช้ค่าจริงจาก Firebase Console ของผู้ใช้งาน
+
+กำหนด Region ของ Cloud Functions ให้ตรงกับ Region ที่ Deploy จริง
+
+ห้ามสร้าง Firebase Credential ปลอม
+
+ห้ามนำ Firebase Admin SDK Private Key หรือ Service Account Credential ไปไว้ใน Frontend
+
+สร้างหน้า Connection Status เพื่อตรวจสอบการเข้าสู่ระบบ สิทธิ์ Firestore และการเรียก Cloud Functions จริง
+
+ห้ามแสดง Connected หากยังเชื่อมต่อไม่ได้
+
+## 21. Firebase CRUD Operations
+
+สร้าง Service Layer แยกตาม Module
+
+- productService.ts
+- customerService.ts
+- customerPriceService.ts
+- salesService.ts
+- inventoryService.ts
+- purchaseService.ts
+- paymentService.ts
+- financeService.ts
+- reportService.ts
+- notificationService.ts
+- importService.ts
+- userService.ts
+
+ใช้ Firebase SDK:
+
+- addDoc()
+- setDoc()
+- updateDoc()
+- deleteDoc()
+- getDoc()
+- getDocs()
+- collection()
+- doc()
+- query()
+- where()
+- orderBy()
+- limit()
+- startAfter()
+- onSnapshot()
+- serverTimestamp()
+- writeBatch()
+- runTransaction()
+
+ใช้ Client SDK โดยตรงเฉพาะข้อมูลที่ Security Rules อนุญาต
+
+ธุรกรรมสำคัญ เช่น การขาย การรับสินค้า การส่งสินค้า การรับเงิน การปรับสต๊อก และการเปลี่ยนสิทธิ์ ต้องผ่าน Cloud Functions
+
+รองรับ CRUD ครบถ้วนตามสิทธิ์
+
+สำหรับเอกสารที่ยืนยันแล้วให้ใช้ Soft Delete การยกเลิก หรือ Reversal Transaction แทนการลบถาวร
+
+## 22. Firebase Cloud Functions
+
+สร้าง Cloud Functions รุ่นที่รองรับปัจจุบันด้วย TypeScript
+
+สร้างฟังก์ชัน:
+
+- createProduct
+- updateProduct
+- archiveProduct
+- createCustomer
+- updateCustomerPrice
+- getCustomerPrice
+- createSale
+- confirmSale
+- cancelSale
+- returnSale
+- receiveStock
+- shipStock
+- reserveStock
+- releaseStockReservation
+- adjustStock
+- transferStock
+- receiveCustomerPayment
+- recordSupplierPayment
+- createFinancialTransaction
+- calculateInventoryCost
+- generateDocumentNumber
+- updateDashboardMetrics
+- generateDailySummary
+- generateWeeklySummary
+- generateMonthlySummary
+- generateYearlySummary
+- rebuildSummary
+- closeFinancialPeriod
+- importExcelBatch
+- sendNotification
+- updateUserRole
+
+ตรวจสอบ Firebase Authentication, Role, Store Permission, สถานะเอกสาร และข้อมูล Input ทุกครั้ง
+
+Firebase Admin SDK สามารถข้าม Security Rules ได้ ดังนั้น Cloud Functions ต้องตรวจสอบสิทธิ์ด้วยตนเองทุกครั้ง
+
+ห้ามเชื่อถือราคาขาย ยอดรวม ราคาทุน หรือจำนวนคงเหลือที่ส่งมาจาก Frontend โดยไม่ตรวจสอบกับฐานข้อมูล
+
+ใช้ Firestore Transaction เพื่อให้การบันทึกขาย การเปลี่ยนยอดสต๊อก การรับเงิน และ Audit Log สำเร็จหรือยกเลิกพร้อมกันตามขอบเขตธุรกรรม
+
+ใช้ Idempotency Key ป้องกันการกดยืนยันซ้ำและ Network Retry
+
+สร้างเลขที่เอกสารไม่ซ้ำแม้ผู้ใช้งานหลายคนทำรายการพร้อมกัน
+
+## 23. Real-time Dashboard Architecture
+
+ใช้ Firestore onSnapshot() สำหรับข้อมูลที่ต้องอัปเดตแบบ Real-time
+
+สร้าง Summary Collections:
+
+- dailySummaries
+- weeklySummaries
+- monthlySummaries
+- yearlySummaries
+- customerSummaries
+- productSummaries
+
+ตัวอย่าง Document ID:
+
+- dailySummaries/2026-12-15
+- monthlySummaries/2026-12
+- yearlySummaries/2026
+
+หากมีหลายสาขา ให้เพิ่ม Store ID ในคีย์หรือโครงสร้างเอกสาร
+
+เมื่อมีการขาย รับสินค้า คืนสินค้า หรือบันทึกค่าใช้จ่าย ให้ปรับปรุง Summary ที่เกี่ยวข้อง
+
+Dashboard ต้องไม่โหลดประวัติธุรกรรมทั้งหมดจาก Firestore ทุกครั้งที่เปิดหน้าเว็บ
+
+สร้าง Cloud Functions สำหรับ Aggregation และ Reconciliation
+
+ป้องกันการอัปเดต Summary ซ้ำเมื่อ Cloud Function ถูกเรียกซ้ำ
+
+รองรับแก้ไขรายการย้อนหลังโดยคำนวณผลต่างของข้อมูลเดิมและข้อมูลใหม่
+
+สร้างระบบ Rebuild Summary เพื่อกระทบยอดกับธุรกรรมต้นทาง
+
+หาก Summary อยู่ระหว่างอัปเดต ให้แสดงเวลาที่อัปเดตล่าสุด
+
+ใช้ Pagination และ Composite Index
+
+ยกเลิก Snapshot Listener เมื่อออกจากหน้า
+
+ควบคุมจำนวน Database Reads, Writes และ Cloud Functions Invocations เพื่อลดค่าใช้จ่าย Firebase
+
+## 24. Excel Import Center
+
+นำเข้าข้อมูลจากไฟล์ `สำคัญรายงานจัดการงบปี 2569.xlsx`
+
+ตรวจสอบทุกชีตและจำแนกประเภทข้อมูลต้นทางกับตารางรายงาน
+
+ชีตที่ต้องตรวจสอบ:
+
+- สรุป
+- ไว้คีย์Transaction
+- ราคาส่งลูกค้า
+- ชื่อร้านค้า
+- ดูสรุปการชำระ
+- ดูรายงานขาย
+- ยอดซื้อรวมต่อร้านค้า
+- ดูรายงานจำนานสินค้าออก
+- ดูรายงานจำนานสินค้าเข้า
+- ดูรายงานสินค้าคงเหลือ
+- รายรัยรายจ่าย
+- ปี 2025
+- 2025
+- 2026
+- วางแผนรายรับ รายจ่าย
+- รายงานตามสินค้า
+- ดูรายงานซื้อขาย-วัน
+- ดูรายงานซื้อขาย-เดือน
+- สรุปข้อมูล
+- Config
+- ทำรายการ
+
+ตรวจสอบชื่อชีตและหัวคอลัมน์จริงก่อน Mapping
+
+สำหรับชีต `ไว้คีย์Transaction` ให้ตรวจสอบ Mapping ดังนี้:
+
+- A: วันที่ทำรายการ
+- B: ชื่อสินค้า
+- C: ราคาต่อหน่วย
+- D: หน่วยนับ
+- E: จำนวน
+- F: ต้นทุนอื่นๆ
+- G: ยอดรวม
+- H: ประเภทธุรกรรม
+- I: ชื่อลูกค้า
+- J: ปีและเดือน
+- K: ประเภทการชำระ
+- L: หมายเหตุ
+
+สำหรับชีต `ราคาส่งลูกค้า` ให้แปลงตารางแนวนอนเป็น customerPrices Documents
+
+สร้างความสัมพันธ์ Customer ID และ Product ID
+
+ห้ามนำคอลัมน์ต้นทุน ตัวเรือน หน่วยนับ รูปภาพ หรือ Min Stock ไปสร้างเป็นชื่อลูกค้า
+
+สำหรับชีตรายรับรายจ่าย ให้ตรวจสอบข้อมูลต้นทางกับชีตรายงานประจำปีเพื่อป้องกันข้อมูลซ้ำ
+
+สำหรับยอดสต๊อก ให้ตรวจสอบวันที่ยอดยกมาก่อนนำรายการเคลื่อนไหวย้อนหลังมาคำนวณ
+
+สร้าง Import Wizard:
+
+1. Upload Excel
+2. แสดงรายชื่อชีต
+3. Preview ข้อมูล
+4. Column Mapping
+5. Validate Data
+6. ตรวจสอบข้อมูลซ้ำ
+7. แสดงข้อผิดพลาด
+8. ยืนยันการนำเข้า
+9. บันทึก Firestore
+10. Import Progress
+11. Import Summary
+12. Reconciliation Report
+13. Retry รายการที่ล้มเหลว
+14. Rollback Import ตามเงื่อนไขที่ปลอดภัย
+
+รองรับวันที่ Excel Date, พ.ศ., ค.ศ. และ dd/mm/yyyy
+
+ตรวจสอบ #REF!, #VALUE!, ราคาว่าง วันที่ผิดพลาด และยอดรวมไม่ตรงกัน
+
+เก็บชื่อไฟล์ ชื่อชีต หมายเลขแถว และข้อมูลต้นฉบับสำหรับตรวจสอบย้อนหลัง
+
+ใช้ Firestore Batch Write หรือ BulkWriter ฝั่ง Server ตามขนาดและข้อจำกัดของระบบ
+
+แบ่งข้อมูลเป็นชุดย่อย ไม่ส่งข้อมูลทั้งหมดใน Transaction เดียว
+
+ป้องกันนำเข้าแถวเดิมซ้ำ แต่ไม่ลบธุรกรรมที่มีรายละเอียดเหมือนกันโดยไม่มีหลักฐานว่าเป็นรายการซ้ำ
+
+ห้ามนำรายงานสรุปและ Pivot Table มาบันทึกเป็นธุรกรรมใหม่ซ้ำกับข้อมูลต้นทาง
+
+หลังนำเข้า ให้เปรียบเทียบจำนวนรายการและยอดเงินกับ Excel
+
+## 25. Authentication & User Management
+
+ใช้ Firebase Authentication
+
+รองรับ:
+
+- Email & Password
+- Google Sign-In
+- Forgot Password
+- Reset Password
+- Logout
+- Session Management
+- Email Verification ตามนโยบายระบบ
+
+กำหนด Role:
+
+- Owner
+- Admin
+- Manager
+- Cashier
+- Sales
+- Warehouse
+- Accountant
+- Viewer
+
+ใช้ Firebase Custom Claims สำหรับสิทธิ์หลัก และ Firestore สำหรับข้อมูลผู้ใช้งานกับขอบเขตการเข้าถึงสาขา
+
+เฉพาะ Backend ที่ได้รับอนุญาตสามารถกำหนด Role และ Custom Claims ได้
+
+ผู้สมัครบัญชีใหม่ต้องไม่ได้รับสิทธิ์ Admin โดยอัตโนมัติ
+
+จำกัดสิทธิ์การดูต้นทุน กำไร ข้อมูลการเงิน และข้อมูลลูกค้า
+
+สร้างหน้า User Management สำหรับเปิด ปิด และกำหนดสิทธิ์ผู้ใช้งาน
+
+## 26. Firebase Security Rules
+
+สร้างไฟล์:
+
+- firestore.rules
+- storage.rules
+- firestore.indexes.json
+- firebase.json
+
+ออกแบบ Security Rules แบบ Deny by Default
+
+อนุญาตเฉพาะผู้ใช้ที่เข้าสู่ระบบและมีสิทธิ์ตรงกับทรัพยากร
+
+ตรวจสอบ:
+
+- Authentication
+- User Role
+- Store ID
+- Document Ownership
+- Document Status
+- Allowed Fields
+- Data Type
+- Permission Scope
+
+ห้ามใช้ allow read, write: if true ใน Production
+
+ป้องกันผู้ใช้งานแก้ไข Role ของตนเอง
+
+ป้องกัน Frontend แก้ไข Stock Balance, Financial Summary, ราคาทุน และ Audit Log โดยไม่ได้รับอนุญาต
+
+เอกสารการเงินที่ Confirmed แล้วห้ามแก้ไขหรือลบโดยตรง
+
+จำกัดประเภทและขนาดไฟล์อัปโหลดใน Storage
+
+ใช้ Firebase App Check ตามความเหมาะสม
+
+ทดสอบ Security Rules ด้วย Firebase Emulator Suite ก่อน Deploy
+
+## 27. Document Management
+
+สร้างเอกสารธุรกิจแบบพรีเมียม
+
+- Quotation
+- Sales Order
+- Purchase Order
+- Delivery Note
+- Invoice
+- Receipt
+- Credit Note
+- Stock In
+- Stock Out
+- Customer Statement
+
+รองรับ A4 และใบเสร็จ 58/80 mm
+
+กำหนดโลโก้ร้าน ชื่อร้าน ที่อยู่ เลขผู้เสียภาษี เบอร์โทร และบัญชีธนาคารได้
+
+เลขเอกสารอัตโนมัติ:
+
+- POS-202612-00001
+- SO-202612-00001
+- INV-202612-00001
+- REC-202612-00001
+- GRN-202612-00001
+- DO-202612-00001
+
+รองรับ Print, Preview, Download PDF และ Share Document ตามสิทธิ์
+
+เอกสารต้องแสดงภาษาไทยถูกต้องและฝังฟอนต์
+
+เอกสารภาษีให้ทำงานตามสถานะกิจการและการตั้งค่าที่ตรวจสอบแล้ว
+
+จัดเก็บเอกสารและหลักฐานใน Firebase Cloud Storage
+
+## 28. Notification Center
+
+สร้างระบบแจ้งเตือนแบบ Real-time และ Firebase Cloud Messaging
+
+ประเภทแจ้งเตือน:
+
+- สินค้าใกล้หมด
+- สินค้าหมด
+- ยอดขายประจำวัน
+- รับสินค้าใหม่
+- ส่งสินค้าให้ลูกค้า
+- ลูกหนี้ครบกำหนด
+- ลูกหนี้เกินกำหนด
+- ลูกค้าเกินวงเงินเครดิต
+- ขายต่ำกว่าต้นทุน
+- สินค้าค้างส่ง
+- สินค้าค้างรับ
+- นำเข้าข้อมูลผิดพลาด
+- รายการรออนุมัติ
+
+สร้าง Notification Bell พร้อมจำนวนข้อความที่ยังไม่ได้อ่าน
+
+รองรับ Push Notification บน Browser และ PWA ที่รองรับ โดยขออนุญาตผู้ใช้งานก่อน
+
+ใช้ Scheduled Cloud Functions สำหรับตรวจสอบลูกหนี้และสรุปรายวัน
+
+ป้องกันส่งข้อความซ้ำ
+
+## 29. Global Search
+
+สร้างระบบค้นหาข้อมูลทั้งระบบ
+
+ค้นหาจาก:
+
+- SKU
+- Barcode
+- Serial Number
+- ชื่อสินค้า
+- รุ่นสินค้า
+- ชื่อลูกค้า
+- ชื่อร้านค้า
+- เลขที่เอกสาร
+- Tracking Number
+- รายการชำระเงิน
+
+Firestore ไม่มีระบบ Full-text Search ทั่วไปในตัว ให้สร้าง Search Index สำหรับการค้นหาที่กำหนดขอบเขตได้ หรือบริการค้นหาเพิ่มเติมเมื่อจำเป็น
+
+รองรับคำค้นภาษาไทย
+
+ใช้ Pagination และ Query ที่เหมาะสม
+
+ไม่ดาวน์โหลดข้อมูลทั้งหมดเพื่อค้นหาใน Browser
+
+## 30. System Settings
+
+สร้างหน้าตั้งค่า:
+
+- ชื่อร้านค้า
+- โลโก้
+- ที่อยู่
+- สาขา
+- คลังสินค้า
+- สกุลเงิน THB
+- รูปแบบวันที่
+- พ.ศ. และ ค.ศ.
+- หมวดหมู่สินค้า
+- หน่วยนับ
+- กลุ่มลูกค้า
+- ประเภทราคา
+- วิธีชำระเงิน
+- วงเงินเครดิต
+- ภาษี
+- เลขที่เอกสาร
+- ธีมสี
+- การแจ้งเตือน
+- การสำรองข้อมูล
+- Export ข้อมูล
+- การปิดงวด
+
+สร้าง Audit Log สำหรับการเปลี่ยนแปลงข้อมูลสำคัญ
+
+## 31. Backup & Data Recovery
+
+สร้างกระบวนการสำรองข้อมูล Firestore และ Cloud Storage
+
+รองรับ:
+
+- Export ข้อมูลตามสิทธิ์
+- Export Excel
+- Export JSON
+- Managed Firestore Backup หรือ Export ตามบริการและแพ็กเกจที่รองรับ
+- ตรวจสอบประวัติการสำรองข้อมูล
+- คู่มือ Restore
+- คู่มือย้ายข้อมูลระหว่าง Firebase Projects
+
+ก่อน Restore ให้มีการตรวจสอบข้อมูลและยืนยันโดย Owner
+
+ห้ามเขียนทับข้อมูล Production โดยไม่มีขั้นตอนป้องกันและสำรองข้อมูล
+
+## 32. Acceptance Testing
+
+ทดสอบระบบทั้งหมดก่อนส่งมอบ
+
+1. ลูกค้าคนละเจ้าได้รับราคาสินค้าต่างกันถูกต้อง
+2. เปลี่ยนราคาปัจจุบันแล้วข้อมูลย้อนหลังไม่เปลี่ยน
+3. รับสินค้า 100 ชิ้น สต๊อกเพิ่ม 100 ชิ้น
+4. ขายและส่งมอบ 20 ชิ้น สต๊อกลดเพียง 20 ชิ้น
+5. ส่งสินค้าบางส่วนและคำนวณยอดค้างส่งถูกต้อง
+6. ยกเลิกการขายและคืนสต๊อกถูกต้อง
+7. ขายเครดิตและรับชำระบางส่วนถูกต้อง
+8. รับชำระหนี้แล้วไม่เพิ่มยอดขายซ้ำ
+9. รายงานรายวัน สัปดาห์ เดือน และปีถูกต้อง
+10. Dashboard ตรงกับธุรกรรมจริง
+11. Import Excel ซ้ำไม่สร้างข้อมูลซ้ำ
+12. ข้อมูลผิดพลาดถูกแจ้งเตือน
+13. ผู้ไม่มีสิทธิ์ไม่สามารถดูต้นทุนได้
+14. ผู้ใช้หลายคนขายพร้อมกันแล้วสต๊อกไม่ติดลบ
+15. กดยืนยันซ้ำแล้วไม่สร้างธุรกรรมซ้ำ
+16. เลขเอกสารไม่ซ้ำ
+17. PDF แสดงภาษาไทยถูกต้อง
+18. รองรับมือถือ แท็บเล็ต และ Desktop
+19. ทุกเมนูและทุกปุ่มทำงานจริง
+20. ไม่มี Mock Data ใน Production
+21. ไม่มี Supabase Dependency
+22. ไม่มี Supabase Environment Variable
+23. ไม่มี Supabase API Request
+24. Firestore Security Rules ผ่านการทดสอบ
+25. Cloud Functions ตรวจสอบสิทธิ์ทุกครั้ง
+26. Dashboard อัปเดตเมื่อข้อมูลเปลี่ยน
+27. การปิดงวดป้องกันแก้ไขย้อนหลัง
+28. มี Reconciliation Report เทียบ Excel ต้นฉบับ
+29. ไม่แสดงว่าบันทึกสำเร็จเมื่อ Network Error
+30. รองรับการใช้งานพร้อมกันหลายคน
+
+หากระบบยังไม่ได้เชื่อมต่อ Firebase Project จริง ให้แจ้งขั้นตอนที่ผู้ใช้งานต้องดำเนินการ ห้ามจำลองผลการทดสอบว่าเชื่อมต่อสำเร็จ
+
+## 33. Project Structure
+
+จัดโครงสร้าง Source Code ให้เป็นมาตรฐาน
+
+```text
+luxury-watch-system/
+  src/
+    assets/
+    components/
+    layouts/
+    pages/
+      dashboard/
+      pos/
+      sales/
+      wholesale/
+      products/
+      customers/
+      pricing/
+      inventory/
+      finance/
+      reports/
+      documents/
+      settings/
+    features/
+    services/
+    hooks/
+    contexts/
+    lib/
+      firebase.ts
+    types/
+    utils/
+    validations/
+    routes/
+    styles/
+    App.tsx
+    main.tsx
+  functions/
+    src/
+      auth/
+      sales/
+      pricing/
+      inventory/
+      finance/
+      reports/
+      import/
+      notifications/
+      utils/
+      index.ts
+    package.json
+  tests/
+  public/
+  firestore.rules
+  firestore.indexes.json
+  storage.rules
+  firebase.json
+  .firebaserc
+  .env.example
+  package.json
+  README.md
+```
+
+## 34. สิ่งที่ต้องส่งมอบ
+
+สร้าง Complete Source Code ประกอบด้วย
+
+- Responsive Frontend
+- Firebase Configuration
+- Firebase Authentication
+- Firestore Collections และ Document Schema
+- Firebase Cloud Functions
+- Firestore Security Rules
+- Storage Security Rules
+- Composite Indexes
+- Real-time Dashboard
+- POS
+- ระบบขายส่ง
+- ระบบราคาขายเฉพาะลูกค้า
+- ระบบสินค้า
+- ระบบคลังสินค้า
+- ระบบลูกหนี้
+- ระบบเจ้าหนี้
+- ระบบรายรับรายจ่าย
+- ระบบกำไรขาดทุน
+- ระบบเอกสาร PDF
+- Excel Import/Export
+- Notification Center
+- PWA
+- User Management
+- Backup Documentation
+- Deployment Configuration
+- Test Cases
+- คู่มือติดตั้งภาษาไทย
+
+## 35. Final Development Instruction
+
+เริ่มสร้างระบบตามลำดับ:
+
+Phase 1: ตรวจสอบไฟล์ Excel และ Data Mapping
+
+Phase 2: Firebase Architecture, Authentication และ Security Rules
+
+Phase 3: Responsive Layout และ Dashboard
+
+Phase 4: Products, Customers และ Customer Pricing
+
+Phase 5: POS, Wholesale Sales และ Inventory
+
+Phase 6: Finance, Payment และ Profit Calculation
+
+Phase 7: Reports, PDF และ Excel Import/Export
+
+Phase 8: Notifications, Security Testing และ Deployment
+
+หากเป็นโปรเจกต์เดิม ให้ถอด Supabase SDK, Imports, Services, Hooks, Environment Variables และ Backend Logic ที่เกี่ยวข้องทั้งหมด
+
+ปรับทุกฟังก์ชันให้ทำงานกับ Firebase โดยไม่ทำให้ UI เดิมเสียหาย
+
+ห้ามสร้างเพียงหน้าตาที่สวยงามโดยไม่มี Backend
+
+ห้ามสร้างปุ่มที่ไม่สามารถใช้งานได้
+
+ห้ามใส่ข้อมูลตัวอย่างแทนข้อมูลจริง
+
+ห้ามใช้ Temporary Database เป็นฐานข้อมูล Production
+
+ตรวจสอบ Error และแก้ไขที่ต้นเหตุ
+
+เป้าหมายสุดท้ายคือสร้างระบบร้านนาฬิกาหรูที่สามารถนำมาใช้งานแทน Excel เดิมได้จริง มีความสวยงาม ทันสมัย ปลอดภัย รองรับทุกขนาดหน้าจอ และเชื่อมต่อ Firebase อย่างสมบูรณ์

@@ -1,0 +1,864 @@
+import React, { useMemo, useState } from 'react';
+import * as XLSX from 'xlsx';
+import {
+  Grid,
+  List,
+  Plus,
+  Search,
+  Upload,
+  Power,
+  QrCode,
+  X,
+  ArrowUpDown,
+  Pencil,
+  FileSpreadsheet,
+} from 'lucide-react';
+import QRCode from 'qrcode';
+import { useStoreData } from '../contexts/StoreDataContext';
+import { useAuth } from '../contexts/AuthContext';
+import { archiveProduct, saveProduct, uploadProductImage } from '../services/productService';
+import type { Product } from '../types/domain';
+import { formatNumber, formatTHB, satangToBaht } from '../utils/formatters';
+
+type SortField = 'name' | 'stock' | 'retail' | 'wholesale' | 'cost';
+type SortDir = 'asc' | 'desc';
+
+export function ProductsPage() {
+  const { products, productCosts, stockBalances, refreshAll } = useStoreData();
+  const { firebaseUser, canManage, canViewCosts } = useAuth();
+
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'low_stock'>('all');
+  const [sortField, setSortField] = useState<SortField>('name');
+  const [sortDir, setSortDir] = useState<SortDir>('asc');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [qrPreview, setQrPreview] = useState<{ title: string; url: string } | null>(null);
+
+  // Form states
+  const [sku, setSku] = useState('');
+  const [barcode, setBarcode] = useState('');
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState('นาฬิกา');
+  const [color, setColor] = useState('');
+  const [unit, setUnit] = useState('เรือน');
+  const [retailBaht, setRetailBaht] = useState('0');
+  const [wholesaleBaht, setWholesaleBaht] = useState('0');
+  const [minSellBaht, setMinSellBaht] = useState('0');
+  const [minStock, setMinStock] = useState('5');
+  const [location, setLocation] = useState('คลังหลัก');
+  const [imageUrl, setImageUrl] = useState('');
+  const [description, setDescription] = useState('');
+  // BOM / Cost states
+  const [purchaseCost, setPurchaseCost] = useState('0');
+  const [caseCost, setCaseCost] = useState('0');
+  const [boxCost, setBoxCost] = useState('0');
+  const [movementCost, setMovementCost] = useState('0');
+  const [handsCost, setHandsCost] = useState('0');
+  const [screwCost, setScrewCost] = useState('0');
+  const [glassCost, setGlassCost] = useState('0');
+  const [laborCost, setLaborCost] = useState('0');
+  const [shippingInCost, setShippingInCost] = useState('0');
+  const [extraCost, setExtraCost] = useState('0');
+  const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+
+  const stockMap = useMemo(() => {
+    const map = new Map<string, { onHand: number; avail: number; totalOut: number }>();
+    for (const b of stockBalances) {
+      const prev = map.get(b.productId) || { onHand: 0, avail: 0, totalOut: 0 };
+      map.set(b.productId, {
+        onHand: prev.onHand + (b.quantityOnHand || 0),
+        avail: prev.avail + (b.availableQuantity || 0),
+        totalOut: prev.totalOut + (b.totalOut || 0),
+      });
+    }
+    return map;
+  }, [stockBalances]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach((p) => {
+      if (p.category) set.add(p.category);
+    });
+    return Array.from(set).sort();
+  }, [products]);
+
+  const stats = useMemo(() => {
+    let activeCount = 0;
+    let lowStockCount = 0;
+    let totalOnHand = 0;
+    let totalOut = 0;
+    for (const p of products) {
+      if (p.isActive) activeCount++;
+      const s = stockMap.get(p.id);
+      const onHand = s?.onHand || 0;
+      const avail = s?.avail || 0;
+      totalOnHand += onHand;
+      totalOut += s?.totalOut || 0;
+      if (p.isActive && avail <= (p.minStock ?? 5)) lowStockCount++;
+    }
+    return {
+      totalCount: products.length,
+      activeCount,
+      lowStockCount,
+      totalOnHand,
+      totalOut,
+    };
+  }, [products, stockMap]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = products.filter((p) => {
+      if (
+        q &&
+        !p.name.toLowerCase().includes(q) &&
+        !p.sku.toLowerCase().includes(q) &&
+        !(p.barcode || '').toLowerCase().includes(q) &&
+        !(p.category || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      if (categoryFilter !== 'all' && (p.category || 'อื่นๆ') !== categoryFilter) {
+        return false;
+      }
+      const avail = stockMap.get(p.id)?.avail || 0;
+      if (statusFilter === 'active' && !p.isActive) return false;
+      if (statusFilter === 'inactive' && p.isActive) return false;
+      if (statusFilter === 'low_stock' && avail > (p.minStock ?? 5)) return false;
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      switch (sortField) {
+        case 'stock':
+          return ((stockMap.get(a.id)?.onHand || 0) - (stockMap.get(b.id)?.onHand || 0)) * dir;
+        case 'retail':
+          return ((a.retailPriceSatang || 0) - (b.retailPriceSatang || 0)) * dir;
+        case 'wholesale':
+          return ((a.wholesalePriceSatang || 0) - (b.wholesalePriceSatang || 0)) * dir;
+        case 'cost':
+          return (
+            ((productCosts[a.id]?.weightedAvgCostSatang || 0) -
+              (productCosts[b.id]?.weightedAvgCostSatang || 0)) *
+            dir
+          );
+        case 'name':
+        default:
+          return a.name.localeCompare(b.name, 'th') * dir;
+      }
+    });
+  }, [products, search, categoryFilter, statusFilter, sortField, sortDir, stockMap, productCosts]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'name' ? 'asc' : 'desc');
+    }
+  };
+
+  const openEditor = (p?: Product) => {
+    setEditing(p || null);
+    setSku(p?.sku || '');
+    setBarcode(p?.barcode || '');
+    setName(p?.name || '');
+    setCategory(p?.category || 'นาฬิกา');
+    setColor(p?.color || '');
+    setUnit(p?.unit || 'เรือน');
+    setRetailBaht(String(satangToBaht(p?.retailPriceSatang || 0)));
+    setWholesaleBaht(String(satangToBaht(p?.wholesalePriceSatang || 0)));
+    setMinSellBaht(String(satangToBaht(p?.minSellPriceSatang || 0)));
+    setMinStock(String(p?.minStock ?? 5));
+    setLocation(p?.location || 'คลังหลัก');
+    setImageUrl(p?.imageUrl || '');
+    setDescription(p?.description || '');
+
+    const c = p ? productCosts[p.id] : undefined;
+    setPurchaseCost(String(satangToBaht(c?.purchasePriceSatang || 0)));
+    setCaseCost(String(satangToBaht(c?.caseCostSatang || 0)));
+    setBoxCost(String(satangToBaht(c?.boxCostSatang || 0)));
+    setMovementCost(String(satangToBaht(c?.movementCostSatang || 0)));
+    setHandsCost(String(satangToBaht(c?.handsCostSatang || 0)));
+    setScrewCost(String(satangToBaht(c?.screwCostSatang || 0)));
+    setGlassCost(String(satangToBaht(c?.glassCostSatang || 0)));
+    setLaborCost(String(satangToBaht(c?.assemblyLaborSatang || 0)));
+    setShippingInCost(String(satangToBaht(c?.shippingInCostSatang || 0)));
+    setExtraCost(String(satangToBaht(c?.extraCostSatang || 0)));
+
+    setModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser) return;
+    setSaving(true);
+    try {
+      await saveProduct(
+        firebaseUser.uid,
+        {
+          id: editing?.id,
+          sku: sku || name,
+          barcode: barcode || sku || name,
+          name,
+          category,
+          color,
+          unit,
+          retailPriceBaht: Number(retailBaht || 0),
+          wholesalePriceBaht: Number(wholesaleBaht || 0),
+          minSellPriceBaht: Number(minSellBaht || 0),
+          minStock: Number(minStock || 0),
+          location,
+          imageUrl,
+          description,
+          costComponents: canViewCosts
+            ? {
+                purchasePriceBaht: Number(purchaseCost || 0),
+                caseCostBaht: Number(caseCost || 0),
+                boxCostBaht: Number(boxCost || 0),
+                movementCostBaht: Number(movementCost || 0),
+                handsCostBaht: Number(handsCost || 0),
+                screwCostBaht: Number(screwCost || 0),
+                glassCostBaht: Number(glassCost || 0),
+                assemblyLaborBaht: Number(laborCost || 0),
+                shippingInCostBaht: Number(shippingInCost || 0),
+                extraCostBaht: Number(extraCost || 0),
+              }
+            : undefined,
+        },
+        canViewCosts
+      );
+      setModalOpen(false);
+      await refreshAll();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const showQr = async (p: Product) => {
+    const url = await QRCode.toDataURL(p.barcode || p.sku, { width: 220, margin: 1 });
+    setQrPreview({ title: `${p.name} (${p.sku})`, url });
+  };
+
+  const handleExportProductsExcel = () => {
+    const rows = filtered.map((p, idx) => {
+      const s = stockMap.get(p.id);
+      const row: Record<string, string | number> = {
+        'ลำดับ': idx + 1,
+        'SKU': p.sku,
+        'ชื่อสินค้า / รุ่น': p.name,
+        'หมวดหมู่': p.category || '-',
+        'หน่วย': p.unit,
+        'คงเหลือ': s?.onHand || 0,
+        'ขายออกสะสม': s?.totalOut || 0,
+        'Min Stock': p.minStock ?? 5,
+        'ราคาปลีก (฿)': satangToBaht(p.retailPriceSatang || 0),
+        'ราคาส่งมาตรฐาน (฿)': satangToBaht(p.wholesalePriceSatang || 0),
+        'ราคาขั้นต่ำ (฿)': satangToBaht(p.minSellPriceSatang || 0),
+        'สถานะ': p.isActive ? 'เปิดขาย' : 'ปิดการขาย',
+      };
+      if (canViewCosts) {
+        row['ต้นทุนเฉลี่ย (฿)'] = satangToBaht(productCosts[p.id]?.weightedAvgCostSatang || 0);
+      }
+      return row;
+    });
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'รายการสินค้า');
+    XLSX.writeFile(wb, `LuxuryWatch_Products_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  };
+
+  const getFallbackImage = (p: Product) => {
+    if (p.imageUrl) return p.imageUrl;
+    if (p.category?.includes('อะไหล่')) {
+      return '/src/assets/images/watch_movement_parts_1797326463873.jpg';
+    }
+    if (p.name.includes('ไม้')) {
+      return '/src/assets/images/watch_silver_walnut_1797326461809.jpg';
+    }
+    return '/src/assets/images/watch_chronograph_luxury_1797326463073.jpg';
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Compact Pastel KPI Strip */}
+      <section className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+        <div className="rounded-xl border border-[#DFD6EA] dark:border-white/10 bg-[#F4F0FC] dark:bg-[#231F33] p-4">
+          <div className="text-xs text-[#5B478A] dark:text-[#CFC3F7]">จำนวนสินค้าทั้งหมด</div>
+          <div className="text-2xl font-mono font-bold tabular-nums text-[#36285A] dark:text-white mt-1">
+            {formatNumber(stats.totalCount)} <span className="text-xs font-normal">รุ่น</span>
+          </div>
+          <div className="text-[11px] text-[#5B478A]/80 dark:text-[#CFC3F7]/75 mt-0.5">
+            เปิดขาย {formatNumber(stats.activeCount)} รุ่น
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#C7EBDC] dark:border-white/10 bg-[#E8F8F1] dark:bg-[#192E27] p-4">
+          <div className="text-xs text-[#1E7257] dark:text-[#9BE8CA]">สต๊อกคงเหลือรวม</div>
+          <div className="text-2xl font-mono font-bold tabular-nums text-[#16533F] dark:text-white mt-1">
+            {formatNumber(stats.totalOnHand)} <span className="text-xs font-normal">ชิ้น</span>
+          </div>
+          <div className="text-[11px] text-[#1E7257]/80 dark:text-[#9BE8CA]/75 mt-0.5">
+            ทุกคลังสินค้า
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#C9E3F7] dark:border-white/10 bg-[#EAF4FC] dark:bg-[#1A2B38] p-4">
+          <div className="text-xs text-[#226191] dark:text-[#AED9FA]">ยอดขายออกสะสม</div>
+          <div className="text-2xl font-mono font-bold tabular-nums text-[#18466B] dark:text-white mt-1">
+            {formatNumber(stats.totalOut)} <span className="text-xs font-normal">ชิ้น</span>
+          </div>
+          <div className="text-[11px] text-[#226191]/80 dark:text-[#AED9FA]/75 mt-0.5">
+            บันทึกในฐานข้อมูล
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-[#F7CFDD] dark:border-white/10 bg-[#FDF0F4] dark:bg-[#331E27] p-4">
+          <div className="text-xs text-[#A73A60] dark:text-[#FBBBD0]">สินค้าต่ำกว่า Min Stock</div>
+          <div className="text-2xl font-mono font-bold tabular-nums text-[#7C2744] dark:text-white mt-1">
+            {formatNumber(stats.lowStockCount)} <span className="text-xs font-normal">รุ่น</span>
+          </div>
+          <div className="text-[11px] text-[#A73A60]/80 dark:text-[#FBBBD0]/75 mt-0.5">
+            ควรตรวจสอบและเติมสต๊อก
+          </div>
+        </div>
+      </section>
+
+      {/* Toolbar: Search, Category, Status, View Toggle & Actions */}
+      <section className="bg-white dark:bg-[#18191E] border border-[#101014]/10 dark:border-white/10 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 flex-1">
+          <div className="relative flex-1 min-w-[220px] max-w-sm">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#24262C]/50 dark:text-[#F5F3EE]/50" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="ค้นหาชื่อรุ่น, SKU, Barcode เช่น N;61, เครื่องถ่าน..."
+              className="w-full pl-9 pr-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent text-xs"
+            />
+          </div>
+
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="กรองตามหมวดหมู่"
+            className="px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-white dark:bg-[#18191E] text-xs"
+          >
+            <option value="all">หมวดหมู่: ทั้งหมด</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) =>
+              setStatusFilter(e.target.value as 'all' | 'active' | 'inactive' | 'low_stock')
+            }
+            aria-label="กรองตามสถานะ"
+            className="px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-white dark:bg-[#18191E] text-xs"
+          >
+            <option value="all">สถานะ: ทั้งหมด</option>
+            <option value="active">เปิดขายเท่านั้น</option>
+            <option value="low_stock">สต๊อกใกล้หมด / หมด</option>
+            <option value="inactive">ปิดการขาย</option>
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex items-center border border-[#101014]/15 dark:border-white/15 rounded-lg overflow-hidden">
+            <button
+              onClick={() => setViewMode('table')}
+              title="แสดงแบบตาราง"
+              aria-label="แสดงแบบตาราง"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] font-medium'
+                  : 'text-[#24262C]/75 dark:text-[#F5F3EE]/75'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>ตาราง</span>
+            </button>
+            <button
+              onClick={() => setViewMode('grid')}
+              title="แสดงแบบการ์ดรูปภาพ"
+              aria-label="แสดงแบบการ์ดรูปภาพ"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer ${
+                viewMode === 'grid'
+                  ? 'bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] font-medium'
+                  : 'text-[#24262C]/75 dark:text-[#F5F3EE]/75'
+              }`}
+            >
+              <Grid className="w-3.5 h-3.5" />
+              <span>การ์ด</span>
+            </button>
+          </div>
+
+          <button
+            onClick={handleExportProductsExcel}
+            disabled={filtered.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 text-xs font-medium cursor-pointer disabled:opacity-45 hover:bg-[#101014]/5 dark:hover:bg-white/5"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#16866D]" />
+            <span>Excel</span>
+          </button>
+
+          {canManage && (
+            <button
+              onClick={() => openEditor()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] text-xs font-medium cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>เพิ่มสินค้าใหม่</span>
+            </button>
+          )}
+        </div>
+      </section>
+
+      {filtered.length === 0 ? (
+        <div className="bg-white dark:bg-[#18191E] border border-[#101014]/10 dark:border-white/10 rounded-xl p-12 text-center space-y-2">
+          <div className="text-sm font-medium text-[#24262C] dark:text-[#F5F3EE]">
+            ไม่พบรายการสินค้าที่ตรงกับเงื่อนไข
+          </div>
+          <p className="text-xs text-[#24262C]/60 dark:text-[#F5F3EE]/60">
+            ลองล้างคำค้นหา เพิ่มสินค้าใหม่ หรือซิงค์ข้อมูลรายการขายจากหน้าสรุปยอดขายประจำปีเพื่อสร้างรายการสินค้าอัตโนมัติ
+          </p>
+        </div>
+      ) : viewMode === 'table' ? (
+        <section className="bg-white dark:bg-[#18191E] border border-[#101014]/10 dark:border-white/10 rounded-2xl overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#101014]/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 bg-[#FAF8F6] dark:bg-white/[0.02]">
+            <div className="text-xs font-semibold text-[#24262C] dark:text-[#F5F3EE]">
+              ตารางรายการสินค้าและอะไหล่ ({formatNumber(filtered.length)} รุ่น)
+            </div>
+            <div className="text-[11px] text-[#24262C]/60 dark:text-[#F5F3EE]/55">
+              คลิกหัวตารางเพื่อเรียงลำดับ · ราคาและสต๊อกแสดงเป็นตัวเลขเรียงแนวตั้ง
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="border-b border-[#101014]/10 dark:border-white/10 bg-[#F5F3EE]/70 dark:bg-white/5 text-[#24262C]/70 dark:text-[#F5F3EE]/65">
+                  <th className="py-3 pl-5 pr-2 text-left font-medium w-10">#</th>
+                  <th className="py-3 px-3 text-left font-medium min-w-[240px]">
+                    <button
+                      onClick={() => toggleSort('name')}
+                      className="inline-flex items-center gap-1 hover:text-[#101014] dark:hover:text-white cursor-pointer"
+                    >
+                      <span>สินค้า / รหัส SKU</span>
+                      <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    </button>
+                  </th>
+                  <th className="py-3 px-3 text-left font-medium">หมวดหมู่ · หน่วย</th>
+                  <th className="py-3 px-3 text-right font-medium">
+                    <button
+                      onClick={() => toggleSort('stock')}
+                      className="inline-flex items-center gap-1 hover:text-[#101014] dark:hover:text-white cursor-pointer"
+                    >
+                      <span>คงเหลือ</span>
+                      <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    </button>
+                  </th>
+                  <th className="py-3 px-3 text-right font-medium">ขายออกสะสม</th>
+                  <th className="py-3 px-3 text-right font-medium">
+                    <button
+                      onClick={() => toggleSort('retail')}
+                      className="inline-flex items-center gap-1 hover:text-[#101014] dark:hover:text-white cursor-pointer"
+                    >
+                      <span>ราคาปลีก</span>
+                      <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    </button>
+                  </th>
+                  <th className="py-3 px-3 text-right font-medium">
+                    <button
+                      onClick={() => toggleSort('wholesale')}
+                      className="inline-flex items-center gap-1 hover:text-[#101014] dark:hover:text-white cursor-pointer"
+                    >
+                      <span>ราคาส่งมาตรฐาน</span>
+                      <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    </button>
+                  </th>
+                  {canViewCosts && (
+                    <th className="py-3 px-3 text-right font-medium">
+                      <button
+                        onClick={() => toggleSort('cost')}
+                        className="inline-flex items-center gap-1 hover:text-[#101014] dark:hover:text-white cursor-pointer"
+                      >
+                        <span>ต้นทุนเฉลี่ย</span>
+                        <ArrowUpDown className="w-3 h-3 opacity-60" />
+                      </button>
+                    </th>
+                  )}
+                  <th className="py-3 px-3 text-left font-medium">สถานะ</th>
+                  <th className="py-3 pl-3 pr-5 text-right font-medium">จัดการ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#101014]/6 dark:divide-white/6">
+                {filtered.map((p, idx) => {
+                  const s = stockMap.get(p.id);
+                  const onHand = s?.onHand || 0;
+                  const avail = s?.avail || 0;
+                  const totalOut = s?.totalOut || 0;
+                  const minQty = p.minStock ?? 5;
+                  const isLow = p.isActive && avail <= minQty;
+                  const cost = productCosts[p.id]?.weightedAvgCostSatang;
+
+                  return (
+                    <tr
+                      key={p.id}
+                      className="hover:bg-[#FAF7FB] dark:hover:bg-white/[0.03] transition-colors"
+                    >
+                      <td className="py-3 pl-5 pr-2 font-mono text-[#24262C]/50 dark:text-[#F5F3EE]/45 tabular-nums">
+                        {String(idx + 1).padStart(2, '0')}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={getFallbackImage(p)}
+                            alt={p.name}
+                            referrerPolicy="no-referrer"
+                            className="w-10 h-10 rounded-lg object-cover border border-[#101014]/10 dark:border-white/10 shrink-0 bg-[#F5F3EE] dark:bg-white/5"
+                          />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-[#101014] dark:text-[#F5F3EE] truncate">
+                              {p.name}
+                            </div>
+                            <div className="text-[11px] font-mono text-[#24262C]/60 dark:text-[#F5F3EE]/55 truncate">
+                              {p.sku}
+                              {p.location ? ` · ${p.location}` : ''}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-[#24262C]/80 dark:text-[#F5F3EE]/75 whitespace-nowrap">
+                        <div>{p.category || 'นาฬิกา'}</div>
+                        <div className="text-[11px] text-[#24262C]/55 dark:text-[#F5F3EE]/50">
+                          หน่วย: {p.unit}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <div
+                          className={`font-semibold ${
+                            onHand === 0
+                              ? 'text-[#B83254] dark:text-[#FDA4BA]'
+                              : isLow
+                              ? 'text-[#B45309] dark:text-[#FCD34D]'
+                              : 'text-[#16866D] dark:text-[#7CE0BA]'
+                          }`}
+                        >
+                          {formatNumber(onHand)} {p.unit}
+                        </div>
+                        <div className="text-[10px] text-[#24262C]/50 dark:text-[#F5F3EE]/45">
+                          Min {formatNumber(minQty)}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-[#24262C]/80 dark:text-[#F5F3EE]/75 whitespace-nowrap">
+                        {formatNumber(totalOut)} {p.unit}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {p.retailPriceSatang ? formatTHB(p.retailPriceSatang) : '—'}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums font-medium whitespace-nowrap">
+                        {p.wholesalePriceSatang ? formatTHB(p.wholesalePriceSatang) : '—'}
+                      </td>
+                      {canViewCosts && (
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-[#9A6E1C] dark:text-[#C9A45C] whitespace-nowrap">
+                          {cost !== undefined && cost > 0 ? formatTHB(cost) : '—'}
+                        </td>
+                      )}
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        {!p.isActive ? (
+                          <span className="text-[#DC2626] font-medium">ปิดการขาย</span>
+                        ) : onHand === 0 ? (
+                          <span className="text-[#B83254] dark:text-[#FDA4BA] font-medium">
+                            รอรับเข้าสต๊อก
+                          </span>
+                        ) : isLow ? (
+                          <span className="text-[#B45309] dark:text-[#FCD34D] font-medium">
+                            ใกล้หมด
+                          </span>
+                        ) : (
+                          <span className="text-[#16866D] dark:text-[#7CE0BA] font-medium">
+                            พร้อมขาย
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 pl-3 pr-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => void showQr(p)}
+                            title="พิมพ์ QR / Barcode"
+                            aria-label={`QR ${p.name}`}
+                            className="p-1.5 rounded-lg border border-[#101014]/12 dark:border-white/15 hover:border-[#C9A45C] cursor-pointer"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                          </button>
+                          {canManage && (
+                            <>
+                              <button
+                                onClick={() => openEditor(p)}
+                                title="แก้ไขสินค้า"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#101014]/12 dark:border-white/15 hover:border-[#C9A45C] cursor-pointer font-medium"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>แก้ไข</span>
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  if (!firebaseUser) return;
+                                  await archiveProduct(firebaseUser.uid, p.id, !p.isActive);
+                                  await refreshAll();
+                                }}
+                                title={p.isActive ? 'ปิดการขาย' : 'เปิดขาย'}
+                                aria-label={p.isActive ? `ปิดการขาย ${p.name}` : `เปิดขาย ${p.name}`}
+                                className="p-1.5 rounded-lg border border-[#101014]/12 dark:border-white/15 hover:border-[#C9A45C] cursor-pointer"
+                              >
+                                <Power
+                                  className={`w-3.5 h-3.5 ${
+                                    p.isActive ? 'text-[#16866D]' : 'text-[#DC2626]'
+                                  }`}
+                                />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+          {filtered.map((p) => {
+            const qty = stockMap.get(p.id)?.onHand || 0;
+            const cost = canViewCosts ? productCosts[p.id]?.weightedAvgCostSatang : undefined;
+            return (
+              <div
+                key={p.id}
+                className="bg-white dark:bg-[#18191E] border border-[#101014]/10 dark:border-white/10 rounded-xl overflow-hidden flex flex-col"
+              >
+                <div className="aspect-[4/3] bg-[#101014]/5 dark:bg-white/5 overflow-hidden">
+                  <img
+                    src={getFallbackImage(p)}
+                    alt={p.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="p-4 space-y-2 flex-1 flex flex-col justify-between">
+                  <div>
+                    <div className="text-[11px] text-[#24262C]/60 dark:text-[#F5F3EE]/60">
+                      {p.sku} · {p.category} · {!p.isActive ? 'ปิดการขาย' : `คงเหลือ ${formatNumber(qty)} ${p.unit}`}
+                    </div>
+                    <h3 className="text-base font-semibold mt-0.5">{p.name}</h3>
+                  </div>
+                  <div className="pt-2 border-t border-[#101014]/10 dark:border-white/10 space-y-1 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-[#24262C]/60 dark:text-[#F5F3EE]/60">ปลีก / ส่ง</span>
+                      <span className="font-mono tabular-nums">
+                        {formatTHB(p.retailPriceSatang)} / {formatTHB(p.wholesalePriceSatang)}
+                      </span>
+                    </div>
+                    {canViewCosts && (
+                      <div className="flex justify-between">
+                        <span className="text-[#24262C]/60 dark:text-[#F5F3EE]/60">ต้นทุนเฉลี่ย</span>
+                        <span className="font-mono tabular-nums text-[#C9A45C]">
+                          {cost !== undefined ? formatTHB(cost) : '—'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="pt-2 flex items-center justify-between gap-2">
+                    <button
+                      onClick={() => void showQr(p)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded border border-[#101014]/15 dark:border-white/15 text-xs cursor-pointer"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      <span>QR / Barcode</span>
+                    </button>
+                    {canManage && (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => openEditor(p)}
+                          className="px-2.5 py-1.5 rounded border border-[#101014]/15 dark:border-white/15 text-xs cursor-pointer"
+                        >
+                          แก้ไข
+                        </button>
+                        <button
+                          onClick={async () => {
+                            if (!firebaseUser) return;
+                            await archiveProduct(firebaseUser.uid, p.id, !p.isActive);
+                            await refreshAll();
+                          }}
+                          title={p.isActive ? 'ปิดการขาย' : 'เปิดขาย'}
+                          className="p-1.5 rounded border border-[#101014]/15 dark:border-white/15 cursor-pointer"
+                        >
+                          <Power className={`w-3.5 h-3.5 ${p.isActive ? 'text-[#16866D]' : 'text-[#DC2626]'}`} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Product Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 overflow-y-auto">
+          <form
+            onSubmit={handleSave}
+            className="w-full max-w-2xl bg-white dark:bg-[#18191E] border border-[#101014]/15 dark:border-white/15 rounded-xl p-6 space-y-4 my-8"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold">{editing ? `แก้ไขสินค้า ${editing.name}` : 'เพิ่มสินค้าใหม่'}</h3>
+              <button type="button" onClick={() => setModalOpen(false)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block mb-1 font-medium">ชื่อสินค้า / รุ่น (ตาม Excel)</label>
+                <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="เช่น N;01, N;55(ทอง)" className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent" />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">SKU</label>
+                <input required value={sku} onChange={(e) => setSku(e.target.value)} placeholder="N-01" className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono" />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">Barcode</label>
+                <input value={barcode} onChange={(e) => setBarcode(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono" />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">หมวดหมู่</label>
+                <input value={category} onChange={(e) => setCategory(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent" />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">หน่วยนับ</label>
+                <input value={unit} onChange={(e) => setUnit(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent" />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">สี / รูปแบบ</label>
+                <input value={color} onChange={(e) => setColor(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent" />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">ราคาขายปลีก (฿)</label>
+                <input type="number" step="0.01" value={retailBaht} onChange={(e) => setRetailBaht(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono" />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">ราคาขายส่งมาตรฐาน (฿)</label>
+                <input type="number" step="0.01" value={wholesaleBaht} onChange={(e) => setWholesaleBaht(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono" />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">ราคาขายขั้นต่ำ (฿)</label>
+                <input type="number" step="0.01" value={minSellBaht} onChange={(e) => setMinSellBaht(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono" />
+              </div>
+              <div>
+                <label className="block mb-1 font-medium">Min Stock แจ้งเตือน</label>
+                <input type="number" value={minStock} onChange={(e) => setMinStock(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono" />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block mb-1 font-medium">รูปภาพสินค้า (Firebase Storage หรือ URL)</label>
+                <div className="flex gap-2">
+                  <input value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} placeholder="URL รูปภาพ" className="flex-1 px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent" />
+                  <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploading ? 'กำลังอัปโหลด...' : 'อัปโหลดรูป'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        if (!f) return;
+                        setUploading(true);
+                        try {
+                          const url = await uploadProductImage(editing?.id || sku || 'temp', f);
+                          setImageUrl(url);
+                        } finally {
+                          setUploading(false);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {canViewCosts && (
+              <div className="pt-3 border-t border-[#101014]/10 dark:border-white/10 space-y-2">
+                <div className="text-xs font-semibold text-[#C9A45C]">โครงสร้างต้นทุน &amp; BOM (เฉพาะผู้มีสิทธิ์)</div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+                  {[
+                    ['ราคาซื้อสำเร็จ', purchaseCost, setPurchaseCost],
+                    ['ค่าตัวเรือน', caseCost, setCaseCost],
+                    ['ค่ากล่อง', boxCost, setBoxCost],
+                    ['ค่าเครื่อง', movementCost, setMovementCost],
+                    ['ค่าเข็ม', handsCost, setHandsCost],
+                    ['ค่าน็อต', screwCost, setScrewCost],
+                    ['ค่ากระจก', glassCost, setGlassCost],
+                    ['ค่าประกอบ', laborCost, setLaborCost],
+                    ['ค่าขนส่งเข้า', shippingInCost, setShippingInCost],
+                    ['ต้นทุนอื่นๆ', extraCost, setExtraCost],
+                  ].map(([lbl, val, setter]) => (
+                    <div key={String(lbl)}>
+                      <label className="block mb-0.5 text-[#24262C]/65 dark:text-[#F5F3EE]/65">{String(lbl)}</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        value={String(val)}
+                        onChange={(e) => (setter as (v: string) => void)(e.target.value)}
+                        className="w-full px-2 py-1.5 rounded border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#101014]/10 dark:border-white/10">
+              <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 text-xs cursor-pointer">
+                ยกเลิก
+              </button>
+              <button type="submit" disabled={saving} className="px-5 py-2 rounded-lg bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] text-xs font-semibold cursor-pointer">
+                {saving ? 'กำลังบันทึก...' : 'บันทึกสินค้า'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* QR / Barcode Print Modal */}
+      {qrPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+          <div className="bg-white dark:bg-[#18191E] border border-[#101014]/15 dark:border-white/15 rounded-xl p-6 text-center space-y-4 max-w-xs w-full">
+            <h3 className="text-sm font-semibold">{qrPreview.title}</h3>
+            <img src={qrPreview.url} alt={qrPreview.title} className="mx-auto w-44 h-44 rounded" />
+            <div className="flex justify-center gap-2">
+              <button onClick={() => window.print()} className="px-4 py-2 rounded-lg bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] text-xs cursor-pointer">
+                พิมพ์สติ๊กเกอร์
+              </button>
+              <button onClick={() => setQrPreview(null)} className="px-4 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 text-xs cursor-pointer">
+                ปิด
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,15 @@
+{
+  "name": "LUXURY WATCH — POS & BUSINESS MANAGEMENT SYSTEM",
+  "short_name": "Luxury Watch",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101014",
+  "theme_color": "#C9A45C",
+  "icons": [
+    {
+      "src": "/src/assets/images/watch_gold_mantel_1797326461112.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

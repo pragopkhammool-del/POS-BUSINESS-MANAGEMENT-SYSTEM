@@ -1,0 +1,635 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isBootstrappedOwner() {
+      return isVerified() && request.auth.token.email == 'pragopkhammool@gmail.com';
+    }
+    function hasUserProfile() {
+      return isVerified() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    function userProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isActiveStaff() {
+      return isBootstrappedOwner() || (hasUserProfile() && userProfile().isActive == true);
+    }
+    function hasRole(roles) {
+      return isBootstrappedOwner() || (isActiveStaff() && userProfile().role in roles);
+    }
+    function isAdmin() {
+      return hasRole(['owner', 'admin']);
+    }
+    // Direct store-operator validation (supports both instant-open store mode and signed-in accounts)
+    function isValidActor(actorId) {
+      return isValidId(actorId) && (
+        (isSignedIn() && actorId == request.auth.uid) ||
+        (!isSignedIn() && actorId == 'store_operator')
+      );
+    }
+    function isStoreDoc(data) {
+      return data.storeId == 'main-store';
+    }
+
+    // Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'storeId', 'isActive', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'storeId', 'isActive', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['owner', 'admin', 'manager', 'cashier', 'sales', 'warehouse', 'accountant', 'viewer']
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.isActive is bool
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['sku', 'name', 'unit', 'isActive', 'status', 'storeId', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.keys().hasOnly(['sku', 'barcode', 'name', 'model', 'brand', 'category', 'color', 'style', 'unit', 'retailPriceSatang', 'wholesalePriceSatang', 'minSellPriceSatang', 'minStock', 'location', 'imageUrl', 'warrantyMonths', 'description', 'isActive', 'status', 'storeId', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.sku is string && data.sku.size() >= 1 && data.sku.size() <= 80
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 40
+        && (!('barcode' in data) || (data.barcode is string && data.barcode.size() <= 80))
+        && (!('model' in data) || (data.model is string && data.model.size() <= 120))
+        && (!('brand' in data) || (data.brand is string && data.brand.size() <= 100))
+        && (!('category' in data) || (data.category is string && data.category.size() <= 100))
+        && (!('color' in data) || (data.color is string && data.color.size() <= 80))
+        && (!('style' in data) || (data.style is string && data.style.size() <= 100))
+        && (!('retailPriceSatang' in data) || (data.retailPriceSatang is int && data.retailPriceSatang >= 0))
+        && (!('wholesalePriceSatang' in data) || (data.wholesalePriceSatang is int && data.wholesalePriceSatang >= 0))
+        && (!('minSellPriceSatang' in data) || (data.minSellPriceSatang is int && data.minSellPriceSatang >= 0))
+        && (!('minStock' in data) || (data.minStock is int && data.minStock >= 0))
+        && (!('location' in data) || (data.location is string && data.location.size() <= 100))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500))
+        && (!('warrantyMonths' in data) || (data.warrantyMonths is int && data.warrantyMonths >= 0))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+        && data.isActive is bool
+        && data.status in ['active', 'inactive', 'discontinued']
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidProductCost(data) {
+      return data.keys().hasAll(['productId', 'weightedAvgCostSatang', 'storeId', 'updatedBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.keys().hasOnly(['productId', 'purchasePriceSatang', 'caseCostSatang', 'boxCostSatang', 'movementCostSatang', 'handsCostSatang', 'screwCostSatang', 'glassCostSatang', 'assemblyLaborSatang', 'shippingInCostSatang', 'extraCostSatang', 'weightedAvgCostSatang', 'storeId', 'updatedBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && isValidId(data.productId)
+        && data.weightedAvgCostSatang is int && data.weightedAvgCostSatang >= 0
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['code', 'name', 'customerGroup', 'creditLimitSatang', 'outstandingBalanceSatang', 'totalPurchasedSatang', 'isActive', 'storeId', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.keys().hasOnly(['code', 'name', 'shopName', 'contactName', 'phone', 'lineId', 'email', 'address', 'shippingAddress', 'taxId', 'customerGroup', 'creditLimitSatang', 'creditTermDays', 'outstandingBalanceSatang', 'totalPurchasedSatang', 'lastPurchaseDate', 'isActive', 'note', 'storeId', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 64
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && (!('shopName' in data) || (data.shopName is string && data.shopName.size() <= 200))
+        && (!('contactName' in data) || (data.contactName is string && data.contactName.size() <= 120))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('lineId' in data) || (data.lineId is string && data.lineId.size() <= 80))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 200))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 400))
+        && (!('shippingAddress' in data) || (data.shippingAddress is string && data.shippingAddress.size() <= 400))
+        && (!('taxId' in data) || (data.taxId is string && data.taxId.size() <= 40))
+        && data.customerGroup in ['walkin', 'retail', 'wholesale', 'dealer', 'online', 'vip']
+        && data.creditLimitSatang is int && data.creditLimitSatang >= 0
+        && data.outstandingBalanceSatang is int && data.outstandingBalanceSatang >= 0
+        && data.totalPurchasedSatang is int && data.totalPurchasedSatang >= 0
+        && data.isActive is bool
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidCustomerPrice(data) {
+      return data.keys().hasAll(['customerId', 'productId', 'unitPriceSatang', 'minimumQuantity', 'isActive', 'storeId', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.keys().hasOnly(['customerId', 'productId', 'unitPriceSatang', 'minimumQuantity', 'effectiveFrom', 'effectiveTo', 'isActive', 'note', 'storeId', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && isValidId(data.customerId)
+        && isValidId(data.productId)
+        && data.unitPriceSatang is int && data.unitPriceSatang > 0
+        && data.minimumQuantity is int && data.minimumQuantity >= 1
+        && (!('effectiveFrom' in data) || (data.effectiveFrom is string && data.effectiveFrom.size() <= 40))
+        && (!('effectiveTo' in data) || (data.effectiveTo is string && data.effectiveTo.size() <= 40))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.isActive is bool
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidStockBalance(data) {
+      return data.keys().hasAll(['productId', 'warehouseId', 'storeId', 'quantityOnHand', 'reservedQuantity', 'availableQuantity', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.keys().hasOnly(['productId', 'warehouseId', 'storeId', 'quantityOnHand', 'reservedQuantity', 'availableQuantity', 'openingBalance', 'totalIn', 'totalOut', 'totalReturned', 'totalAdjusted', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && isValidId(data.productId)
+        && isValidId(data.warehouseId)
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.quantityOnHand is int && data.quantityOnHand >= 0
+        && data.reservedQuantity is int && data.reservedQuantity >= 0
+        && data.availableQuantity is int
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll(['productId', 'warehouseId', 'storeId', 'movementType', 'quantity', 'quantityChange', 'dateKey', 'createdBy', 'createdAt', 'schemaVersion'])
+        && data.keys().hasOnly(['productId', 'productNameSnapshot', 'warehouseId', 'storeId', 'movementType', 'quantity', 'quantityChange', 'unitCostSatang', 'referenceType', 'referenceId', 'documentNumber', 'customerId', 'supplierId', 'serialNumber', 'note', 'dateKey', 'createdBy', 'createdAt', 'schemaVersion'])
+        && isValidId(data.productId)
+        && isValidId(data.warehouseId)
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.movementType in ['opening', 'purchase_in', 'sale_out', 'wholesale_out', 'return_in', 'supplier_return_out', 'internal_out', 'repair_out', 'damaged_out', 'adjustment_in', 'adjustment_out', 'transfer_in', 'transfer_out']
+        && data.quantity is int && data.quantity >= 0
+        && data.quantityChange is int
+        && (!('productNameSnapshot' in data) || (data.productNameSnapshot is string && data.productNameSnapshot.size() <= 200))
+        && (!('referenceType' in data) || (data.referenceType is string && data.referenceType.size() <= 64))
+        && (!('referenceId' in data) || (data.referenceId is string && data.referenceId.size() <= 128))
+        && (!('documentNumber' in data) || (data.documentNumber is string && data.documentNumber.size() <= 80))
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && data.dateKey is string && data.dateKey.size() == 10
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll(['documentNumber', 'saleChannel', 'saleType', 'customerId', 'customerNameSnapshot', 'storeId', 'warehouseId', 'dateKey', 'monthKey', 'yearKey', 'subtotalSatang', 'discountSatang', 'grandTotalSatang', 'paidAmountSatang', 'outstandingSatang', 'paymentMethod', 'paymentStatus', 'status', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.keys().hasOnly(['documentNumber', 'saleChannel', 'saleType', 'customerId', 'customerNameSnapshot', 'storeId', 'warehouseId', 'dateKey', 'monthKey', 'yearKey', 'subtotalSatang', 'discountSatang', 'shippingSatang', 'serviceFeeSatang', 'taxSatang', 'grandTotalSatang', 'paidAmountSatang', 'outstandingSatang', 'paymentMethod', 'paymentStatus', 'status', 'dueDate', 'shippingAddress', 'carrier', 'trackingNumber', 'idempotencyKey', 'note', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.documentNumber is string && data.documentNumber.size() >= 1 && data.documentNumber.size() <= 80
+        && data.saleChannel in ['pos', 'wholesale', 'online']
+        && data.saleType in ['retail', 'wholesale']
+        && isValidId(data.customerId)
+        && data.customerNameSnapshot is string && data.customerNameSnapshot.size() >= 1 && data.customerNameSnapshot.size() <= 200
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && isValidId(data.warehouseId)
+        && data.dateKey is string && data.dateKey.size() == 10
+        && data.monthKey is string && data.monthKey.size() == 7
+        && data.yearKey is string && data.yearKey.size() == 4
+        && data.subtotalSatang is int && data.subtotalSatang >= 0
+        && data.discountSatang is int && data.discountSatang >= 0
+        && data.grandTotalSatang is int && data.grandTotalSatang >= 0
+        && data.paidAmountSatang is int && data.paidAmountSatang >= 0
+        && data.outstandingSatang is int && data.outstandingSatang >= 0
+        && data.paymentMethod in ['cash', 'transfer', 'qr', 'card', 'credit', 'deposit', 'split']
+        && data.paymentStatus in ['unpaid', 'partial', 'paid', 'refunded']
+        && data.status in ['draft', 'confirmed', 'preparing', 'partial_shipment', 'shipped', 'completed', 'cancelled', 'returned']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidSaleItem(data) {
+      return data.keys().hasAll(['saleId', 'productId', 'productNameSnapshot', 'quantity', 'shippedQuantity', 'unitPriceSatang', 'discountSatang', 'lineTotalSatang', 'createdAt'])
+        && data.keys().hasOnly(['saleId', 'productId', 'skuSnapshot', 'productNameSnapshot', 'unitSnapshot', 'quantity', 'shippedQuantity', 'unitPriceSatang', 'discountSatang', 'lineTotalSatang', 'createdAt'])
+        && isValidId(data.saleId)
+        && isValidId(data.productId)
+        && data.productNameSnapshot is string && data.productNameSnapshot.size() >= 1 && data.productNameSnapshot.size() <= 200
+        && data.quantity is int && data.quantity > 0
+        && data.shippedQuantity is int && data.shippedQuantity >= 0 && data.shippedQuantity <= data.quantity
+        && data.unitPriceSatang is int && data.unitPriceSatang >= 0
+        && data.discountSatang is int && data.discountSatang >= 0
+        && data.lineTotalSatang is int && data.lineTotalSatang >= 0
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFinancialTx(data) {
+      return data.keys().hasAll(['txType', 'category', 'title', 'amountSatang', 'paymentMethod', 'dateKey', 'monthKey', 'yearKey', 'status', 'storeId', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.keys().hasOnly(['txType', 'category', 'title', 'amountSatang', 'paymentMethod', 'referenceType', 'referenceId', 'documentNumber', 'dateKey', 'monthKey', 'yearKey', 'note', 'status', 'storeId', 'createdBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.txType in ['income', 'expense']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 120
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.amountSatang is int && data.amountSatang > 0
+        && data.paymentMethod in ['cash', 'transfer', 'qr', 'card', 'credit']
+        && data.dateKey is string && data.dateKey.size() == 10
+        && data.monthKey is string && data.monthKey.size() == 7
+        && data.yearKey is string && data.yearKey.size() == 4
+        && data.status in ['active', 'voided']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidCustomerPayment(data) {
+      return data.keys().hasAll(['documentNumber', 'customerId', 'customerNameSnapshot', 'amountSatang', 'paymentMethod', 'dateKey', 'storeId', 'createdBy', 'createdAt', 'schemaVersion'])
+        && data.keys().hasOnly(['documentNumber', 'customerId', 'customerNameSnapshot', 'saleId', 'amountSatang', 'paymentMethod', 'dateKey', 'note', 'storeId', 'createdBy', 'createdAt', 'schemaVersion'])
+        && data.documentNumber is string && data.documentNumber.size() >= 1 && data.documentNumber.size() <= 80
+        && isValidId(data.customerId)
+        && data.customerNameSnapshot is string && data.customerNameSnapshot.size() >= 1 && data.customerNameSnapshot.size() <= 200
+        && data.amountSatang is int && data.amountSatang > 0
+        && data.paymentMethod in ['cash', 'transfer', 'qr', 'card']
+        && data.dateKey is string && data.dateKey.size() == 10
+        && (!('note' in data) || (data.note is string && data.note.size() <= 500))
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidSummary(data) {
+      return data.keys().hasAll(['periodKey', 'storeId', 'salesCount', 'grossSalesSatang', 'updatedAt'])
+        && data.keys().hasOnly(['periodKey', 'storeId', 'salesCount', 'grossSalesSatang', 'cashSalesSatang', 'creditSalesSatang', 'collectedCashSatang', 'cogsSatang', 'expenseSatang', 'otherIncomeSatang', 'purchaseInSatang', 'unitsIn', 'unitsOut', 'updatedAt'])
+        && data.periodKey is string && data.periodKey.size() >= 4 && data.periodKey.size() <= 20
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.salesCount is int && data.salesCount >= 0
+        && data.grossSalesSatang is int && data.grossSalesSatang >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonthlyLedger(data) {
+      return data.keys().hasAll(['monthKey', 'yearKey', 'yearBE', 'month', 'storeId', 'totalSalesSatang', 'cashSalesSatang', 'creditSalesSatang', 'billsCount', 'rowsCount', 'totalUnits', 'customerStats', 'productStats', 'updatedBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.keys().hasOnly(['monthKey', 'yearKey', 'yearBE', 'month', 'storeId', 'totalSalesSatang', 'cashSalesSatang', 'creditSalesSatang', 'billsCount', 'rowsCount', 'totalUnits', 'customerStats', 'productStats', 'updatedBy', 'createdAt', 'updatedAt', 'schemaVersion'])
+        && data.monthKey is string && data.monthKey.size() == 7
+        && data.yearKey is string && data.yearKey.size() == 4
+        && data.yearBE is int && data.yearBE >= 2500 && data.yearBE <= 2700
+        && data.month is int && data.month >= 1 && data.month <= 12
+        && data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.totalSalesSatang is int && data.totalSalesSatang >= 0
+        && data.cashSalesSatang is int && data.cashSalesSatang >= 0
+        && data.creditSalesSatang is int && data.creditSalesSatang >= 0
+        && data.billsCount is int && data.billsCount >= 0
+        && data.rowsCount is int && data.rowsCount >= 0
+        && data.totalUnits is int && data.totalUnits >= 0
+        && data.customerStats is list && data.customerStats.size() <= 100 && (data.customerStats.size() == 0 || data.customerStats[0] is map)
+        && data.productStats is list && data.productStats.size() <= 100 && (data.productStats.size() == 0 || data.productStats[0] is map)
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.schemaVersion is int;
+    }
+
+    function isValidGenericDoc(data) {
+      return data.storeId is string && data.storeId.size() >= 1 && data.storeId.size() <= 64
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. Test Connection Check
+    match /test/{docId} {
+      allow get: if isValidId(docId);
+      allow list, write: if false;
+    }
+
+    // 2. Users (PII + Role Isolation remain strictly auth-gated)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && existing().storeId is string;
+      allow create: if isVerified() && isValidId(userId) && isValidUser(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (request.auth.uid == userId && (isBootstrappedOwner() ? incoming().role == 'owner' : incoming().role == 'viewer'))
+          || isAdmin()
+        );
+      allow update: if isVerified() && isValidId(userId) && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            request.auth.uid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 3. Stores, Warehouses, Settings (Direct Store Access)
+    match /stores/{storeId} {
+      allow get: if isValidId(storeId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(storeId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /warehouses/{warehouseId} {
+      allow get: if isValidId(warehouseId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(warehouseId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(settingId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 4. Products & Product Costs
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(productId) && isStoreDoc(incoming()) && isValidProduct(incoming())
+        && isValidActor(incoming().createdBy)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && isStoreDoc(incoming()) && isValidProduct(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /productCosts/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(productId) && isStoreDoc(incoming()) && isValidProductCost(incoming())
+        && existsAfter(/databases/$(database)/documents/products/$(productId))
+        && isValidActor(incoming().updatedBy)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && isStoreDoc(incoming()) && isValidProductCost(incoming())
+        && isValidActor(incoming().updatedBy)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 5. Customers, Suppliers, Pricing Matrix
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(customerId) && isStoreDoc(incoming()) && isValidCustomer(incoming())
+        && isValidActor(incoming().createdBy)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(customerId) && isStoreDoc(incoming()) && isValidCustomer(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(supplierId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /customerPrices/{priceId} {
+      allow get: if isValidId(priceId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(priceId) && isStoreDoc(incoming()) && isValidCustomerPrice(incoming())
+        && existsAfter(/databases/$(database)/documents/customers/$(incoming().customerId))
+        && existsAfter(/databases/$(database)/documents/products/$(incoming().productId))
+        && isValidActor(incoming().createdBy)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(priceId) && isStoreDoc(incoming()) && isValidCustomerPrice(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /customerPriceHistory/{historyId} {
+      allow get: if isValidId(historyId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(historyId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 6. Inventory: Balances & Movements
+    match /stockBalances/{balanceId} {
+      allow get: if isValidId(balanceId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(balanceId) && isStoreDoc(incoming()) && isValidStockBalance(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(balanceId) && isStoreDoc(incoming()) && isValidStockBalance(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /stockMovements/{movementId} {
+      allow get: if isValidId(movementId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(movementId) && isStoreDoc(incoming()) && isValidStockMovement(incoming())
+        && isValidActor(incoming().createdBy)
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 7. Sales & Subcollections (Terminal Lock on cancelled/returned)
+    match /sales/{saleId} {
+      allow get: if isValidId(saleId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(saleId) && isStoreDoc(incoming()) && isValidSale(incoming())
+        && isValidActor(incoming().createdBy)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(saleId) && isStoreDoc(incoming()) && isValidSale(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && !(existing().status in ['cancelled', 'returned'])
+        && (
+          existing().status != 'completed'
+          || incoming().status in ['returned', 'cancelled']
+          || existing().paymentStatus != 'paid'
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['paidAmountSatang', 'outstandingSatang', 'paymentStatus', 'status', 'carrier', 'trackingNumber', 'note', 'updatedAt']);
+      allow delete: if false;
+
+      match /items/{itemId} {
+        allow get: if isValidId(saleId) && isValidId(itemId);
+        allow list: if existing().saleId == saleId;
+        allow create: if isValidId(saleId) && isValidId(itemId) && isValidSaleItem(incoming())
+          && incoming().saleId == saleId
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/sales/$(saleId));
+        allow update: if isValidId(saleId) && isValidId(itemId) && isValidSaleItem(incoming())
+          && incoming().saleId == existing().saleId
+          && incoming().createdAt == existing().createdAt
+          && !(get(/databases/$(database)/documents/sales/$(saleId)).data.status in ['completed', 'cancelled', 'returned'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['shippedQuantity']);
+        allow delete: if false;
+      }
+
+      match /itemCosts/{itemId} {
+        allow get: if isValidId(saleId) && isValidId(itemId);
+        allow list: if isStoreDoc(existing());
+        allow create: if isValidId(saleId) && isValidId(itemId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // 8. Shipments, Goods Receipts, Payments
+    match /shipments/{shipmentId} {
+      allow get: if isValidId(shipmentId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(shipmentId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /goodsReceipts/{grnId} {
+      allow get: if isValidId(grnId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(grnId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /customerPayments/{paymentId} {
+      allow get: if isValidId(paymentId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(paymentId) && isStoreDoc(incoming()) && isValidCustomerPayment(incoming())
+        && isValidActor(incoming().createdBy)
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /supplierPayments/{paymentId} {
+      allow get: if isValidId(paymentId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(paymentId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 9. Finance, Budgets, Periods, Cash Register
+    match /financialTransactions/{txId} {
+      allow get: if isValidId(txId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(txId) && isStoreDoc(incoming()) && isValidFinancialTx(incoming())
+        && isValidActor(incoming().createdBy)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(txId) && isStoreDoc(incoming()) && isValidFinancialTx(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /budgets/{budgetId} {
+      allow get: if isValidId(budgetId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(budgetId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /financialPeriods/{periodId} {
+      allow get: if isValidId(periodId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(periodId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /cashRegisterSessions/{sessionId} {
+      allow get: if isValidId(sessionId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(sessionId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 10. Real-Time Summaries
+    match /dailySummaries/{dateKey} {
+      allow get: if isValidId(dateKey);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(dateKey) && isStoreDoc(incoming()) && isValidSummary(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /monthlySummaries/{monthKey} {
+      allow get: if isValidId(monthKey);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(monthKey) && isStoreDoc(incoming()) && isValidSummary(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /yearlySummaries/{yearKey} {
+      allow get: if isValidId(yearKey);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(yearKey) && isStoreDoc(incoming()) && isValidSummary(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /monthlyLedgers/{monthKey} {
+      allow get: if isValidId(monthKey);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(monthKey) && isStoreDoc(incoming()) && isValidMonthlyLedger(incoming())
+        && isValidActor(incoming().updatedBy)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(monthKey) && isStoreDoc(incoming()) && isValidMonthlyLedger(incoming())
+        && isValidActor(incoming().updatedBy)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // 11. Notifications, Imports, Sequences, Audit Logs
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(notificationId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /importBatches/{batchId} {
+      allow get: if isValidId(batchId);
+      allow list: if isStoreDoc(existing());
+      allow create, update: if isValidId(batchId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      match /errors/{errorId} {
+        allow get: if isValidId(batchId) && isValidId(errorId);
+        allow list: if isStoreDoc(existing());
+        allow create: if isValidId(batchId) && isValidId(errorId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    match /documentSequences/{seqId} {
+      allow get: if isValidId(seqId);
+      allow list: if false;
+      allow create, update: if isValidId(seqId) && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId);
+      allow list: if isStoreDoc(existing());
+      allow create: if isValidId(logId) && isStoreDoc(incoming()) && isValidGenericDoc(incoming()) && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

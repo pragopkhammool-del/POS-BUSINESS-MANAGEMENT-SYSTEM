@@ -1,0 +1,6 @@
+{
+  "name": "LUXURY WATCH — POS & BUSINESS MANAGEMENT SYSTEM",
+  "description": "Comprehensive Firebase-powered POS, Wholesale, Customer Price Matrix, Inventory, Accounting, and Excel Migration system for luxury watches, table/floor clocks, and horology components.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
