@@ -10,9 +10,13 @@ import { ProductsPage } from './pages/ProductsPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { PriceMatrixPage } from './pages/PriceMatrixPage';
+import { CustomerPricingPage } from './pages/CustomerPricingPage';
+import { ProductPricingPage } from './pages/ProductPricingPage';
+import { PriceGroupsPage } from './pages/PriceGroupsPage';
+import { PriceHistoryPage } from './pages/PriceHistoryPage';
+import { PriceComparisonPage } from './pages/PriceComparisonPage';
 import { ReceivablesPage } from './pages/ReceivablesPage';
 import { FinancePage } from './pages/FinancePage';
-import { DocumentsPage } from './pages/DocumentsPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { AnnualDashboardPage } from './pages/AnnualDashboardPage';
 import { ImportExcelPage } from './pages/ImportExcelPage';
@@ -50,12 +54,20 @@ function AppRouter() {
         return <CustomersPage mode="suppliers" />;
       case 'price_matrix':
         return <PriceMatrixPage />;
+      case 'customer_pricing':
+        return <CustomerPricingPage />;
+      case 'product_pricing':
+        return <ProductPricingPage />;
+      case 'price_groups':
+        return <PriceGroupsPage />;
+      case 'price_history':
+        return <PriceHistoryPage />;
+      case 'price_comparison':
+        return <PriceComparisonPage />;
       case 'receivables':
         return <ReceivablesPage />;
       case 'finance':
         return <FinancePage />;
-      case 'documents':
-        return <DocumentsPage />;
       case 'reports':
         return <ReportsPage />;
       case 'import_excel':

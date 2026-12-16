@@ -362,25 +362,14 @@ service cloud.firestore {
         && isValidActor(incoming().createdBy)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(productId) && isStoreDoc(incoming()) && isValidProduct(incoming())
-        && incoming().createdBy == existing().createdBy
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId) && isStoreDoc(incoming()) && isValidProduct(incoming());
       allow delete: if false;
     }
 
     match /productCosts/{productId} {
       allow get: if isValidId(productId);
       allow list: if isStoreDoc(existing());
-      allow create: if isValidId(productId) && isStoreDoc(incoming()) && isValidProductCost(incoming())
-        && existsAfter(/databases/$(database)/documents/products/$(productId))
-        && isValidActor(incoming().updatedBy)
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(productId) && isStoreDoc(incoming()) && isValidProductCost(incoming())
-        && isValidActor(incoming().updatedBy)
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+      allow create, update: if isValidId(productId) && isStoreDoc(incoming()) && isValidProductCost(incoming());
       allow delete: if false;
     }
 

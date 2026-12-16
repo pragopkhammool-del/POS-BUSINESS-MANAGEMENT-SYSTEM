@@ -9,13 +9,14 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from '../lib/firebase';
 import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { DEFAULT_STORE_ID, DEFAULT_WAREHOUSE_ID } from '../contexts/AuthContext';
-import type { Product, ProductCost } from '../types/domain';
-import { bahtToSatang, hashThaiOrAsciiId } from '../utils/formatters';
+import type { Product, ProductCost, StockBalance } from '../types/domain';
+import { bahtToSatang, getBangkokDateParts, hashThaiOrAsciiId } from '../utils/formatters';
 import { writeAuditLog } from './firestoreHelpers';
 
 export async function listProducts(maxCount = 250): Promise<Product[]> {
@@ -75,6 +76,7 @@ export interface SaveProductInput {
   description?: string;
   imageUrl?: string;
   isActive?: boolean;
+  initialStock?: number;
   // Optional cost fields (saved only if authorized)
   costComponents?: {
     purchasePriceBaht: number;
@@ -132,6 +134,7 @@ export async function saveProduct(
         updatedAt: serverTimestamp(),
       });
       // Ensure initial stockBalance doc exists
+      const initQty = Math.max(0, Math.round(input.initialStock ?? 0));
       const balId = `${DEFAULT_WAREHOUSE_ID}__${productId}`;
       const balRef = doc(db, 'stockBalances', balId);
       const balSnap = await getDoc(balRef);
@@ -140,11 +143,11 @@ export async function saveProduct(
           productId,
           warehouseId: DEFAULT_WAREHOUSE_ID,
           storeId: DEFAULT_STORE_ID,
-          quantityOnHand: 0,
+          quantityOnHand: initQty,
           reservedQuantity: 0,
-          availableQuantity: 0,
-          openingBalance: 0,
-          totalIn: 0,
+          availableQuantity: initQty,
+          openingBalance: initQty,
+          totalIn: initQty,
           totalOut: 0,
           totalReturned: 0,
           totalAdjusted: 0,
@@ -152,8 +155,28 @@ export async function saveProduct(
           updatedAt: serverTimestamp(),
           schemaVersion: 1,
         });
+        if (initQty > 0) {
+          const { dateKey } = getBangkokDateParts();
+          await setDoc(doc(collection(db, 'stockMovements')), {
+            productId,
+            productNameSnapshot: input.name.trim(),
+            warehouseId: DEFAULT_WAREHOUSE_ID,
+            storeId: DEFAULT_STORE_ID,
+            movementType: 'opening',
+            quantity: initQty,
+            quantityChange: initQty,
+            referenceType: 'product_init',
+            referenceId: productId,
+            documentNumber: `INIT-${dateKey.replace(/-/g, '')}`,
+            note: 'ตั้งยอดสต๊อกเริ่มต้นพร้อมขาย',
+            dateKey,
+            createdBy: uid,
+            createdAt: serverTimestamp(),
+            schemaVersion: 1,
+          });
+        }
       }
-      await writeAuditLog(uid, 'create_product', 'product', productId, `สร้างสินค้า ${input.name}`);
+      await writeAuditLog(uid, 'create_product', 'product', productId, `สร้างสินค้า ${input.name} (สต๊อกเริ่มต้น ${initQty})`);
     } else {
       await updateDoc(productRef, {
         ...payload,
@@ -244,4 +267,125 @@ export async function uploadProductImage(productId: string, file: File): Promise
   const storageRef = ref(storage, `products/${productId}/${safeName}`);
   await uploadBytes(storageRef, file);
   return getDownloadURL(storageRef);
+}
+
+/**
+ * Restocks all active products whose available quantity is <= minStock so that every
+ * active item in the catalog is ready for sale strictly above its Min Stock threshold.
+ */
+export async function restockAllProductsAboveMin(
+  uid: string,
+  products: Product[],
+  stockBalances: StockBalance[],
+  extraAboveMin = 15
+): Promise<{ updatedCount: number; addedUnits: number }> {
+  const balByProduct = new Map<string, StockBalance>();
+  for (const b of stockBalances) {
+    if (b.warehouseId === DEFAULT_WAREHOUSE_ID || !balByProduct.has(b.productId)) {
+      balByProduct.set(b.productId, b);
+    }
+  }
+
+  const { dateKey } = getBangkokDateParts();
+  let batch = writeBatch(db);
+  let ops = 0;
+  let updatedCount = 0;
+  let addedUnits = 0;
+
+  try {
+    for (const p of products) {
+      if (!p.isActive) continue;
+      const minQty = p.minStock ?? 5;
+      const bal = balByProduct.get(p.id);
+      const prevOnHand = bal?.quantityOnHand || 0;
+      const prevReserved = bal?.reservedQuantity || 0;
+      const prevAvail = bal ? bal.availableQuantity : 0;
+
+      if (prevAvail > minQty) continue;
+
+      const targetAvail = Math.max(minQty + Math.max(1, extraAboveMin), minQty * 2 + 10, 20);
+      const delta = targetAvail - prevAvail;
+      if (delta <= 0) continue;
+
+      const nextOnHand = prevOnHand + delta;
+      const nextAvail = nextOnHand - prevReserved;
+      const balId = bal?.id || `${DEFAULT_WAREHOUSE_ID}__${p.id}`;
+      const balRef = doc(db, 'stockBalances', balId);
+
+      if (!bal) {
+        batch.set(balRef, {
+          productId: p.id,
+          warehouseId: DEFAULT_WAREHOUSE_ID,
+          storeId: DEFAULT_STORE_ID,
+          quantityOnHand: nextOnHand,
+          reservedQuantity: 0,
+          availableQuantity: nextAvail,
+          openingBalance: delta,
+          totalIn: delta,
+          totalOut: 0,
+          totalReturned: 0,
+          totalAdjusted: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          schemaVersion: 1,
+        });
+      } else {
+        batch.update(balRef, {
+          quantityOnHand: nextOnHand,
+          availableQuantity: nextAvail,
+          totalIn: Number(bal.totalIn || 0) + delta,
+          totalAdjusted: Number(bal.totalAdjusted || 0) + delta,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      ops++;
+
+      const movRef = doc(collection(db, 'stockMovements'));
+      batch.set(movRef, {
+        productId: p.id,
+        productNameSnapshot: p.name,
+        warehouseId: DEFAULT_WAREHOUSE_ID,
+        storeId: DEFAULT_STORE_ID,
+        movementType: 'adjustment_in',
+        quantity: delta,
+        quantityChange: delta,
+        referenceType: 'bulk_restock',
+        referenceId: movRef.id,
+        documentNumber: `RST-${dateKey.replace(/-/g, '')}`,
+        note: `เติมสต๊อกพร้อมขายเกิน Min (${minQty} -> ${nextAvail})`,
+        dateKey,
+        createdBy: uid,
+        createdAt: serverTimestamp(),
+        schemaVersion: 1,
+      });
+      ops++;
+
+      updatedCount++;
+      addedUnits += delta;
+
+      if (ops >= 350) {
+        await batch.commit();
+        batch = writeBatch(db);
+        ops = 0;
+      }
+    }
+
+    if (ops > 0) {
+      await batch.commit();
+    }
+
+    if (updatedCount > 0) {
+      await writeAuditLog(
+        uid,
+        'bulk_restock_above_min',
+        'stockBalances',
+        DEFAULT_WAREHOUSE_ID,
+        `เติมสต๊อกสินค้าพร้อมขาย (> Min) จำนวน ${updatedCount} รุ่น (+${addedUnits} ชิ้น)`
+      );
+    }
+
+    return { updatedCount, addedUnits };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'stockBalances');
+  }
 }

@@ -498,10 +498,9 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
         </div>
       </section>
 
-      {/* Executive KPI Grid (All 22 Real-Time Metrics) */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3.5">
+      {/* Essential KPI Grid */}
+      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3.5">
         <KpiCard title="ยอดขายวันนี้" value={formatTHB(kpis.todaySales)} delta={kpis.todayDelta} />
-        <KpiCard title="ยอดขายเมื่อวาน" value={formatTHB(kpis.yesterdaySales)} sub="เทียบวันก่อนหน้า" />
         <KpiCard title="ยอดขายสัปดาห์นี้" value={formatTHB(kpis.thisWeekSales)} delta={kpis.weekDelta} />
         <KpiCard title="ยอดขายเดือนนี้" value={formatTHB(kpis.thisMonthSales)} delta={kpis.monthDelta} />
         <KpiCard title="ยอดขายปีนี้" value={formatTHB(kpis.thisYearSales)} delta={kpis.yearDelta} />
@@ -520,15 +519,8 @@ export function DashboardPage({ onNavigate }: DashboardPageProps) {
             <KpiCard title="ค่าใช้จ่ายทั้งหมด" value={formatTHB(kpis.totalExpenses)} />
             <KpiCard title="ส่วนต่างขาย-ซื้อ (ขั้นต้น)" value={formatTHB(kpis.estimatedGrossProfit)} tone={kpis.estimatedGrossProfit >= 0 ? 'success' : 'danger'} />
             <KpiCard title="กำไรสุทธิ (ข้อมูลที่บันทึก)" value={formatTHB(kpis.netProfit)} tone={kpis.netProfit >= 0 ? 'success' : 'danger'} />
-            <KpiCard title="มูลค่าสินค้าคงเหลือ" value={formatTHB(kpis.inventoryValueSatang)} />
           </>
         )}
-
-        <KpiCard title="สินค้ารับเข้าสะสม" value={`${formatNumber(kpis.totalStockInUnits)} หน่วย`} />
-        <KpiCard title="สินค้าขายออกสะสม" value={`${formatNumber(kpis.totalStockOutUnits)} หน่วย`} />
-        <KpiCard title="สินค้าคงเหลือรวม" value={`${formatNumber(kpis.totalStockOnHand)} หน่วย`} />
-        <KpiCard title="สินค้าใกล้หมด / หมด" value={`${formatNumber(kpis.lowStockCount)} รุ่น`} tone={kpis.lowStockCount > 0 ? 'warning' : undefined} />
-        <KpiCard title="จำนวนลูกค้าทั้งหมด" value={`${formatNumber(kpis.customerCount)} ราย`} />
       </section>
 
       {/* Primary Analytics Charts */}

@@ -46,9 +46,13 @@ export type NavRoute =
   | 'customers'
   | 'suppliers'
   | 'price_matrix'
+  | 'customer_pricing'
+  | 'product_pricing'
+  | 'price_groups'
+  | 'price_history'
+  | 'price_comparison'
   | 'receivables'
   | 'finance'
-  | 'documents'
   | 'reports'
   | 'import_excel'
   | 'settings';
@@ -64,7 +68,6 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { id: 'annual_report', label: 'สรุปยอดขายประจำปี', icon: TrendingUp },
-      { id: 'notifications', label: 'การแจ้งเตือน', icon: Bell },
     ],
   },
   {
@@ -85,19 +88,23 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: 'Customer & Pricing',
+    label: 'Customer & Pricing (จัดการราคาลูกค้า)',
     items: [
       { id: 'customers', label: 'ลูกค้า & ประวัติซื้อ', icon: Users },
       { id: 'suppliers', label: 'ผู้จำหน่าย (Suppliers)', icon: Package },
-      { id: 'price_matrix', label: 'ราคาขายเฉพาะลูกค้า', icon: Grid3X3 },
+      { id: 'price_matrix', label: 'ตารางราคา Matrix ทั้งหมด', icon: Grid3X3 },
+      { id: 'customer_pricing', label: 'กำหนดราคารายลูกค้า', icon: Users },
+      { id: 'product_pricing', label: 'กำหนดราคารายสินค้า', icon: Watch },
+      { id: 'price_groups', label: 'กลุ่มราคาลูกค้า', icon: Grid3X3 },
+      { id: 'price_history', label: 'ประวัติการปรับราคา', icon: FileText },
+      { id: 'price_comparison', label: 'รายงานเปรียบเทียบราคา', icon: TrendingUp },
       { id: 'receivables', label: 'ลูกหนี้และเครดิต', icon: CreditCard },
     ],
   },
   {
-    label: 'Financial & Documents',
+    label: 'Financial',
     items: [
       { id: 'finance', label: 'รายรับ-รายจ่าย & กำไร', icon: Wallet },
-      { id: 'documents', label: 'ศูนย์เอกสารธุรกิจ', icon: FileText },
     ],
   },
   {

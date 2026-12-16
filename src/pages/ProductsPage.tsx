@@ -12,16 +12,30 @@ import {
   ArrowUpDown,
   Pencil,
   FileSpreadsheet,
+  PackagePlus,
+  CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useStoreData } from '../contexts/StoreDataContext';
 import { useAuth } from '../contexts/AuthContext';
-import { archiveProduct, saveProduct, uploadProductImage } from '../services/productService';
+import {
+  archiveProduct,
+  restockAllProductsAboveMin,
+  saveProduct,
+  uploadProductImage,
+} from '../services/productService';
+import { recordStockAdjustmentOrOut } from '../services/inventoryService';
+import {
+  fetchAndParseAttachedSalesLedger,
+  syncSalesLedgerToFirestore,
+} from '../services/ledgerSyncService';
 import type { Product } from '../types/domain';
 import { formatNumber, formatTHB, satangToBaht } from '../utils/formatters';
 
 type SortField = 'name' | 'stock' | 'retail' | 'wholesale' | 'cost';
 type SortDir = 'asc' | 'desc';
+type StatusFilter = 'all' | 'ready_stock' | 'low_stock' | 'active' | 'inactive';
 
 export function ProductsPage() {
   const { products, productCosts, stockBalances, refreshAll } = useStoreData();
@@ -30,13 +44,18 @@ export function ProductsPage() {
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive' | 'low_stock'>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sortField, setSortField] = useState<SortField>('name');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [qrPreview, setQrPreview] = useState<{ title: string; url: string } | null>(null);
+  const [restockTarget, setRestockTarget] = useState<Product | null>(null);
+  const [restockQty, setRestockQty] = useState('25');
+  const [extraAboveMin, setExtraAboveMin] = useState('20');
+  const [restocking, setRestocking] = useState(false);
+  const [restockMsg, setRestockMsg] = useState<string | null>(null);
 
   // Form states
   const [sku, setSku] = useState('');
@@ -49,6 +68,7 @@ export function ProductsPage() {
   const [wholesaleBaht, setWholesaleBaht] = useState('0');
   const [minSellBaht, setMinSellBaht] = useState('0');
   const [minStock, setMinStock] = useState('5');
+  const [initialStock, setInitialStock] = useState('25');
   const [location, setLocation] = useState('คลังหลัก');
   const [imageUrl, setImageUrl] = useState('');
   const [description, setDescription] = useState('');
@@ -89,6 +109,7 @@ export function ProductsPage() {
 
   const stats = useMemo(() => {
     let activeCount = 0;
+    let readyStockCount = 0;
     let lowStockCount = 0;
     let totalOnHand = 0;
     let totalOut = 0;
@@ -97,13 +118,18 @@ export function ProductsPage() {
       const s = stockMap.get(p.id);
       const onHand = s?.onHand || 0;
       const avail = s?.avail || 0;
+      const minQty = p.minStock ?? 5;
       totalOnHand += onHand;
       totalOut += s?.totalOut || 0;
-      if (p.isActive && avail <= (p.minStock ?? 5)) lowStockCount++;
+      if (p.isActive) {
+        if (avail > minQty) readyStockCount++;
+        else lowStockCount++;
+      }
     }
     return {
       totalCount: products.length,
       activeCount,
+      readyStockCount,
       lowStockCount,
       totalOnHand,
       totalOut,
@@ -126,9 +152,11 @@ export function ProductsPage() {
         return false;
       }
       const avail = stockMap.get(p.id)?.avail || 0;
+      const minQty = p.minStock ?? 5;
       if (statusFilter === 'active' && !p.isActive) return false;
       if (statusFilter === 'inactive' && p.isActive) return false;
-      if (statusFilter === 'low_stock' && avail > (p.minStock ?? 5)) return false;
+      if (statusFilter === 'ready_stock' && (!p.isActive || avail <= minQty)) return false;
+      if (statusFilter === 'low_stock' && (!p.isActive || avail > minQty)) return false;
       return true;
     });
 
@@ -175,6 +203,7 @@ export function ProductsPage() {
     setWholesaleBaht(String(satangToBaht(p?.wholesalePriceSatang || 0)));
     setMinSellBaht(String(satangToBaht(p?.minSellPriceSatang || 0)));
     setMinStock(String(p?.minStock ?? 5));
+    setInitialStock(p ? String(stockMap.get(p.id)?.onHand ?? 0) : '25');
     setLocation(p?.location || 'คลังหลัก');
     setImageUrl(p?.imageUrl || '');
     setDescription(p?.description || '');
@@ -213,6 +242,7 @@ export function ProductsPage() {
           wholesalePriceBaht: Number(wholesaleBaht || 0),
           minSellPriceBaht: Number(minSellBaht || 0),
           minStock: Number(minStock || 0),
+          initialStock: editing ? undefined : Math.max(0, Math.round(Number(initialStock || 0))),
           location,
           imageUrl,
           description,
@@ -237,6 +267,78 @@ export function ProductsPage() {
       await refreshAll();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleBulkRestockAboveMin = async () => {
+    if (!firebaseUser || products.length === 0) return;
+    setRestocking(true);
+    setRestockMsg(null);
+    try {
+      const buffer = Math.max(1, Math.round(Number(extraAboveMin) || 20));
+      const res = await restockAllProductsAboveMin(
+        firebaseUser.uid,
+        products,
+        stockBalances,
+        buffer
+      );
+      await refreshAll();
+      setRestockMsg(
+        res.updatedCount > 0
+          ? `เติมสต๊อกพร้อมขาย (> Min) สำเร็จ ${formatNumber(res.updatedCount)} รุ่น (+${formatNumber(res.addedUnits)} ชิ้น) ลง Firebase แล้ว`
+          : 'สินค้าทุกรุ่นมีสต๊อกพร้อมขายมากกว่า Min ขั้นต่ำครบแล้ว'
+      );
+    } finally {
+      setRestocking(false);
+    }
+  };
+
+  const handleBootstrapProductsFromLedger = async () => {
+    if (!firebaseUser) return;
+    setRestocking(true);
+    setRestockMsg(null);
+    try {
+      const parsed = await fetchAndParseAttachedSalesLedger();
+      await syncSalesLedgerToFirestore(firebaseUser.uid, parsed);
+      await refreshAll();
+      setRestockMsg(
+        `นำเข้าสินค้า ${formatNumber(parsed.products.length)} รุ่น พร้อมตั้งสต๊อกเริ่มต้น 25 ชิ้น (> Min 5) ลง Firebase เรียบร้อยแล้ว`
+      );
+    } finally {
+      setRestocking(false);
+    }
+  };
+
+  const openQuickRestock = (p: Product) => {
+    const avail = stockMap.get(p.id)?.avail || 0;
+    const minQty = p.minStock ?? 5;
+    const suggestedAdd = Math.max(10, minQty + 20 - avail);
+    setRestockTarget(p);
+    setRestockQty(String(suggestedAdd));
+  };
+
+  const handleQuickRestockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser || !restockTarget) return;
+    const qty = Math.max(1, Math.round(Number(restockQty || 0)));
+    setRestocking(true);
+    try {
+      await recordStockAdjustmentOrOut(
+        firebaseUser.uid,
+        {
+          productId: restockTarget.id,
+          productName: restockTarget.name,
+          movementType: 'adjustment_in',
+          quantity: qty,
+          note: 'เติมสต๊อกพร้อมขายจากหน้าจัดการสินค้า',
+        },
+        restockTarget.minStock ?? 5
+      );
+      setRestockMsg(`เติมสต๊อก ${restockTarget.name} +${formatNumber(qty)} ${restockTarget.unit} เรียบร้อยแล้ว`);
+      setRestockTarget(null);
+      await refreshAll();
+    } finally {
+      setRestocking(false);
     }
   };
 
@@ -288,23 +390,24 @@ export function ProductsPage() {
     <div className="space-y-6">
       {/* Compact Pastel KPI Strip */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <div className="rounded-xl border border-[#DFD6EA] dark:border-white/10 bg-[#F4F0FC] dark:bg-[#231F33] p-4">
-          <div className="text-xs text-[#5B478A] dark:text-[#CFC3F7]">จำนวนสินค้าทั้งหมด</div>
-          <div className="text-2xl font-mono font-bold tabular-nums text-[#36285A] dark:text-white mt-1">
-            {formatNumber(stats.totalCount)} <span className="text-xs font-normal">รุ่น</span>
+        <div className="rounded-xl border border-[#C7EBDC] dark:border-white/10 bg-[#E8F8F1] dark:bg-[#192E27] p-4">
+          <div className="text-xs text-[#1E7257] dark:text-[#9BE8CA]">สินค้าพร้อมขาย (&gt; Min)</div>
+          <div className="text-2xl font-mono font-bold tabular-nums text-[#16533F] dark:text-white mt-1">
+            {formatNumber(stats.readyStockCount)}{' '}
+            <span className="text-xs font-normal">/ {formatNumber(stats.activeCount)} รุ่น</span>
           </div>
-          <div className="text-[11px] text-[#5B478A]/80 dark:text-[#CFC3F7]/75 mt-0.5">
-            เปิดขาย {formatNumber(stats.activeCount)} รุ่น
+          <div className="text-[11px] text-[#1E7257]/80 dark:text-[#9BE8CA]/75 mt-0.5">
+            สต๊อกมากกว่า Min ขั้นต่ำ
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#C7EBDC] dark:border-white/10 bg-[#E8F8F1] dark:bg-[#192E27] p-4">
-          <div className="text-xs text-[#1E7257] dark:text-[#9BE8CA]">สต๊อกคงเหลือรวม</div>
-          <div className="text-2xl font-mono font-bold tabular-nums text-[#16533F] dark:text-white mt-1">
+        <div className="rounded-xl border border-[#DFD6EA] dark:border-white/10 bg-[#F4F0FC] dark:bg-[#231F33] p-4">
+          <div className="text-xs text-[#5B478A] dark:text-[#CFC3F7]">สต๊อกคงเหลือรวม</div>
+          <div className="text-2xl font-mono font-bold tabular-nums text-[#36285A] dark:text-white mt-1">
             {formatNumber(stats.totalOnHand)} <span className="text-xs font-normal">ชิ้น</span>
           </div>
-          <div className="text-[11px] text-[#1E7257]/80 dark:text-[#9BE8CA]/75 mt-0.5">
-            ทุกคลังสินค้า
+          <div className="text-[11px] text-[#5B478A]/80 dark:text-[#CFC3F7]/75 mt-0.5">
+            ทั้งหมด {formatNumber(stats.totalCount)} รุ่นในระบบ
           </div>
         </div>
 
@@ -319,15 +422,71 @@ export function ProductsPage() {
         </div>
 
         <div className="rounded-xl border border-[#F7CFDD] dark:border-white/10 bg-[#FDF0F4] dark:bg-[#331E27] p-4">
-          <div className="text-xs text-[#A73A60] dark:text-[#FBBBD0]">สินค้าต่ำกว่า Min Stock</div>
+          <div className="text-xs text-[#A73A60] dark:text-[#FBBBD0]">ต่ำกว่า / เท่ากับ Min Stock</div>
           <div className="text-2xl font-mono font-bold tabular-nums text-[#7C2744] dark:text-white mt-1">
             {formatNumber(stats.lowStockCount)} <span className="text-xs font-normal">รุ่น</span>
           </div>
           <div className="text-[11px] text-[#A73A60]/80 dark:text-[#FBBBD0]/75 mt-0.5">
-            ควรตรวจสอบและเติมสต๊อก
+            {stats.lowStockCount === 0 ? 'พร้อมขายทุกรุ่นเกิน Min แล้ว' : 'กดเติมสต๊อกด้านล่างได้ทันที'}
           </div>
         </div>
       </section>
+
+      {/* Restock Status / Action Bar */}
+      {(stats.lowStockCount > 0 || products.length === 0 || restockMsg) && (
+        <section className="rounded-xl border border-[#C7EBDC] dark:border-white/10 bg-[#F4FBF8] dark:bg-[#182621] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs">
+            <CheckCircle2 className="w-4 h-4 text-[#1E7257] dark:text-[#87D6B8] shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="font-semibold text-[#16533F] dark:text-[#D5F5E9]">
+                {products.length === 0
+                  ? 'ยังไม่มีรายการสินค้าในฐานข้อมูล'
+                  : stats.lowStockCount > 0
+                  ? `มีสินค้า ${formatNumber(stats.lowStockCount)} รุ่นที่คงเหลือต่ำกว่าหรือเท่ากับ Min ขั้นต่ำ`
+                  : 'สินค้าทุกรุ่นมีจำนวนพร้อมขายมากกว่า Min ขั้นต่ำเรียบร้อยแล้ว'}
+              </div>
+              {restockMsg && (
+                <div className="text-[#1E7257] dark:text-[#87D6B8] font-medium">{restockMsg}</div>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {products.length === 0 ? (
+              <button
+                onClick={() => void handleBootstrapProductsFromLedger()}
+                disabled={restocking}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1E7257] hover:bg-[#175B45] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${restocking ? 'animate-spin' : ''}`} />
+                <span>{restocking ? 'กำลังนำเข้าสินค้า...' : 'สร้างรายการสินค้าพร้อมขาย (> Min) จากไฟล์ขาย'}</span>
+              </button>
+            ) : stats.lowStockCount > 0 ? (
+              <>
+                <label className="inline-flex items-center gap-1.5 text-xs text-[#16533F] dark:text-[#D5F5E9]">
+                  <span>เติมเกิน Min อย่างน้อย</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={extraAboveMin}
+                    onChange={(e) => setExtraAboveMin(e.target.value)}
+                    className="w-16 px-2 py-1.5 rounded-lg border border-[#1E7257]/25 bg-white dark:bg-[#101A16] text-xs font-mono text-center"
+                  />
+                  <span>ชิ้น</span>
+                </label>
+                <button
+                  onClick={() => void handleBulkRestockAboveMin()}
+                  disabled={restocking}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#1E7257] hover:bg-[#175B45] text-white text-xs font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  <PackagePlus className="w-4 h-4" />
+                  <span>{restocking ? 'กำลังเติมสต๊อก...' : 'เติมสต๊อกทุกรายการให้พร้อมขาย (> Min)'}</span>
+                </button>
+              </>
+            ) : null}
+          </div>
+        </section>
+      )}
 
       {/* Toolbar: Search, Category, Status, View Toggle & Actions */}
       <section className="bg-white dark:bg-[#18191E] border border-[#101014]/10 dark:border-white/10 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -359,15 +518,14 @@ export function ProductsPage() {
 
           <select
             value={statusFilter}
-            onChange={(e) =>
-              setStatusFilter(e.target.value as 'all' | 'active' | 'inactive' | 'low_stock')
-            }
+            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
             aria-label="กรองตามสถานะ"
             className="px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-white dark:bg-[#18191E] text-xs"
           >
             <option value="all">สถานะ: ทั้งหมด</option>
-            <option value="active">เปิดขายเท่านั้น</option>
-            <option value="low_stock">สต๊อกใกล้หมด / หมด</option>
+            <option value="ready_stock">พร้อมขาย (&gt; Min Stock)</option>
+            <option value="low_stock">ต่ำกว่า / เท่ากับ Min Stock</option>
+            <option value="active">เปิดขายทั้งหมด</option>
             <option value="inactive">ปิดการขาย</option>
           </select>
         </div>
@@ -556,8 +714,11 @@ export function ProductsPage() {
                         >
                           {formatNumber(onHand)} {p.unit}
                         </div>
-                        <div className="text-[10px] text-[#24262C]/50 dark:text-[#F5F3EE]/45">
-                          Min {formatNumber(minQty)}
+                        <div className="text-[10px] text-[#24262C]/55 dark:text-[#F5F3EE]/50">
+                          Min {formatNumber(minQty)}{' '}
+                          {avail > minQty
+                            ? `· สูงกว่า Min +${formatNumber(avail - minQty)}`
+                            : `· ต้องเติม +${formatNumber(minQty - avail + 1)}`}
                         </div>
                       </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums text-[#24262C]/80 dark:text-[#F5F3EE]/75 whitespace-nowrap">
@@ -583,11 +744,11 @@ export function ProductsPage() {
                           </span>
                         ) : isLow ? (
                           <span className="text-[#B45309] dark:text-[#FCD34D] font-medium">
-                            ใกล้หมด
+                            ใกล้หมด (≤ Min)
                           </span>
                         ) : (
                           <span className="text-[#16866D] dark:text-[#7CE0BA] font-medium">
-                            พร้อมขาย
+                            พร้อมขาย (&gt; Min)
                           </span>
                         )}
                       </td>
@@ -603,6 +764,14 @@ export function ProductsPage() {
                           </button>
                           {canManage && (
                             <>
+                              <button
+                                onClick={() => openQuickRestock(p)}
+                                title="เติมสต๊อก"
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#1E7257]/30 text-[#1E7257] dark:text-[#7CE0BA] hover:bg-[#1E7257]/10 cursor-pointer font-medium"
+                              >
+                                <PackagePlus className="w-3 h-3" />
+                                <span>เติมสต๊อก</span>
+                              </button>
                               <button
                                 onClick={() => openEditor(p)}
                                 title="แก้ไขสินค้า"
@@ -769,8 +938,20 @@ export function ProductsPage() {
               </div>
               <div>
                 <label className="block mb-1 font-medium">Min Stock แจ้งเตือน</label>
-                <input type="number" value={minStock} onChange={(e) => setMinStock(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono" />
+                <input type="number" min={0} value={minStock} onChange={(e) => setMinStock(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono" />
               </div>
+              {!editing && (
+                <div>
+                  <label className="block mb-1 font-medium">จำนวนสต๊อกเริ่มต้น (พร้อมขาย &gt; Min)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={initialStock}
+                    onChange={(e) => setInitialStock(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono"
+                  />
+                </div>
+              )}
               <div className="sm:col-span-2">
                 <label className="block mb-1 font-medium">รูปภาพสินค้า (Firebase Storage หรือ URL)</label>
                 <div className="flex gap-2">
@@ -836,6 +1017,62 @@ export function ProductsPage() {
               </button>
               <button type="submit" disabled={saving} className="px-5 py-2 rounded-lg bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] text-xs font-semibold cursor-pointer">
                 {saving ? 'กำลังบันทึก...' : 'บันทึกสินค้า'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Quick Restock Modal */}
+      {restockTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+          <form
+            onSubmit={handleQuickRestockSubmit}
+            className="bg-white dark:bg-[#18191E] border border-[#101014]/15 dark:border-white/15 rounded-xl p-6 space-y-4 max-w-sm w-full"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-semibold">เติมสต๊อกสินค้า</h3>
+              <button type="button" onClick={() => setRestockTarget(null)} className="p-1 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-xs space-y-1 bg-[#F5F3EE] dark:bg-white/5 p-3 rounded-lg">
+              <div className="font-semibold text-sm">{restockTarget.name}</div>
+              <div className="text-[#24262C]/70 dark:text-[#F5F3EE]/70 font-mono tabular-nums">
+                คงเหลือปัจจุบัน: {formatNumber(stockMap.get(restockTarget.id)?.onHand || 0)} {restockTarget.unit} · Min:{' '}
+                {formatNumber(restockTarget.minStock ?? 5)}
+              </div>
+            </div>
+            <div className="text-xs">
+              <label className="block mb-1 font-medium">จำนวนที่ต้องการเติมเพิ่ม ({restockTarget.unit})</label>
+              <input
+                type="number"
+                min={1}
+                required
+                value={restockQty}
+                onChange={(e) => setRestockQty(e.target.value)}
+                className="w-full px-3 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-transparent font-mono"
+              />
+              <div className="text-[11px] text-[#16866D] dark:text-[#7CE0BA] mt-1 font-mono tabular-nums">
+                หลังเติมจะมีคงเหลือ{' '}
+                {formatNumber((stockMap.get(restockTarget.id)?.onHand || 0) + Math.max(0, Number(restockQty || 0)))}{' '}
+                {restockTarget.unit}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRestockTarget(null)}
+                className="px-4 py-2 rounded-lg border border-[#101014]/15 dark:border-white/15 text-xs cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="submit"
+                disabled={restocking}
+                className="px-4 py-2 rounded-lg bg-[#1E7257] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {restocking ? 'กำลังบันทึก...' : 'ยืนยันเติมสต๊อก'}
               </button>
             </div>
           </form>
