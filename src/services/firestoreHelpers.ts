@@ -35,7 +35,7 @@ export interface PreparedDocSequence {
 
 export async function prepareDocumentNumberTx(
   tx: Transaction,
-  prefix: 'POS' | 'SO' | 'INV' | 'REC' | 'GRN' | 'DO' | 'QT' | 'RET',
+  prefix: 'POS' | 'SO' | 'BD' | 'INV' | 'REC' | 'GRN' | 'DO' | 'QT' | 'RET',
   dateKey?: string
 ): Promise<PreparedDocSequence> {
   const { monthKey } = getBangkokDateParts();

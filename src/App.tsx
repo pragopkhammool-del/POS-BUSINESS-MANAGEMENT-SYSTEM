@@ -5,6 +5,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppShell, type NavRoute } from './layouts/AppShell';
 import { PosPage } from './pages/PosPage';
 import { WholesalePage } from './pages/WholesalePage';
+import { BackdatedBillPage } from './pages/BackdatedBillPage';
 import { ProductsPage } from './pages/ProductsPage';
 import { InventoryPage } from './pages/InventoryPage';
 import { CustomersPage } from './pages/CustomersPage';
@@ -35,6 +36,8 @@ function AppRouter() {
         return <PosPage />;
       case 'wholesale':
         return <WholesalePage mode="wholesale" />;
+      case 'backdated_bill':
+        return <BackdatedBillPage />;
       case 'sales_list':
         return <WholesalePage mode="all" />;
       case 'products':

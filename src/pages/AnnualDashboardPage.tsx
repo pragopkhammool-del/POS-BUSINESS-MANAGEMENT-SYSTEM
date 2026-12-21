@@ -121,12 +121,66 @@ export function AnnualDashboardPage() {
     };
   }, []);
 
-  // Prefer live Firestore monthlyLedgers once synced; fall back to parsed attached ledger while awaiting user's 1-click Firestore commit
-  const usingFirestoreData = firestoreLedgers.length > 0;
+  // Prefer live Firestore monthlyLedgers once synced; if initial dataset isn't synced yet,
+  // overlay any Firestore backdated/live monthlyLedgers on top of parsedDataset so no months are hidden.
+  const usingFirestoreData = syncStatus.synced || (firestoreLedgers.length > 0 && (!parsedDataset || firestoreLedgers.length >= parsedDataset.monthlyLedgers.length));
   const activeLedgers: MonthlyLedger[] = useMemo(() => {
-    if (firestoreLedgers.length > 0) return firestoreLedgers;
-    return parsedDataset?.monthlyLedgers || [];
-  }, [firestoreLedgers, parsedDataset]);
+    if (usingFirestoreData) return firestoreLedgers;
+    const base = parsedDataset?.monthlyLedgers || [];
+    if (firestoreLedgers.length === 0) return base;
+    const merged = new Map<string, MonthlyLedger>();
+    base.forEach((m) => merged.set(m.monthKey, { ...m, customerStats: m.customerStats.map((c) => ({ ...c })), productStats: m.productStats.map((p) => ({ ...p })) }));
+    firestoreLedgers.forEach((fm) => {
+      const existing = merged.get(fm.monthKey);
+      if (!existing) {
+        merged.set(fm.monthKey, fm);
+        return;
+      }
+      const nextCusts = existing.customerStats.map((c) => ({ ...c }));
+      fm.customerStats.forEach((fc) => {
+        const idx = nextCusts.findIndex((x) => x.customerName === fc.customerName);
+        if (idx >= 0) {
+          nextCusts[idx] = {
+            ...nextCusts[idx],
+            totalSatang: nextCusts[idx].totalSatang + fc.totalSatang,
+            cashSatang: nextCusts[idx].cashSatang + fc.cashSatang,
+            creditSatang: nextCusts[idx].creditSatang + fc.creditSatang,
+            billsCount: nextCusts[idx].billsCount + fc.billsCount,
+            rowsCount: nextCusts[idx].rowsCount + fc.rowsCount,
+            units: nextCusts[idx].units + fc.units,
+          };
+        } else {
+          nextCusts.push({ ...fc });
+        }
+      });
+      const nextProds = existing.productStats.map((p) => ({ ...p }));
+      fm.productStats.forEach((fp) => {
+        const idx = nextProds.findIndex((x) => x.productName === fp.productName);
+        if (idx >= 0) {
+          nextProds[idx] = {
+            ...nextProds[idx],
+            units: nextProds[idx].units + fp.units,
+            totalSatang: nextProds[idx].totalSatang + fp.totalSatang,
+            rowsCount: nextProds[idx].rowsCount + fp.rowsCount,
+          };
+        } else {
+          nextProds.push({ ...fp });
+        }
+      });
+      merged.set(fm.monthKey, {
+        ...existing,
+        totalSalesSatang: existing.totalSalesSatang + fm.totalSalesSatang,
+        cashSalesSatang: existing.cashSalesSatang + fm.cashSalesSatang,
+        creditSalesSatang: existing.creditSalesSatang + fm.creditSalesSatang,
+        billsCount: existing.billsCount + fm.billsCount,
+        rowsCount: existing.rowsCount + fm.rowsCount,
+        totalUnits: existing.totalUnits + fm.totalUnits,
+        customerStats: nextCusts.sort((a, b) => b.totalSatang - a.totalSatang),
+        productStats: nextProds.sort((a, b) => b.totalSatang - a.totalSatang),
+      });
+    });
+    return Array.from(merged.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+  }, [usingFirestoreData, firestoreLedgers, parsedDataset]);
 
   const availableYears = useMemo(() => {
     const yrs = Array.from(new Set(activeLedgers.map((l) => l.yearKey))).sort((a, b) =>

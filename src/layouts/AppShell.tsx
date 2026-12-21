@@ -26,6 +26,7 @@ import {
   CreditCard,
   TrendingUp,
   RefreshCw,
+  CalendarClock,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useStoreData } from '../contexts/StoreDataContext';
@@ -37,6 +38,7 @@ export type NavRoute =
   | 'notifications'
   | 'pos'
   | 'wholesale'
+  | 'backdated_bill'
   | 'sales_list'
   | 'products'
   | 'stock_in'
@@ -73,6 +75,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'pos', label: 'ขายหน้าร้าน POS', icon: ShoppingBag },
       { id: 'wholesale', label: 'ขายส่งและส่งบางส่วน', icon: Truck },
+      { id: 'backdated_bill', label: 'คีย์บิลย้อนหลัง', icon: CalendarClock },
       { id: 'sales_list', label: 'รายการขายทั้งหมด', icon: FileText },
     ],
   },
