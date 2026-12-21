@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import {
   collection,
   doc,
@@ -15,6 +16,18 @@ import { handleFirestoreError, OperationType } from '../lib/firestoreError';
 import { DEFAULT_STORE_ID, DEFAULT_WAREHOUSE_ID } from '../contexts/AuthContext';
 import { bahtToSatang, hashThaiOrAsciiId, satangToBaht } from '../utils/formatters';
 import type { Customer, CustomerPrice, ImportBatch, Product, Sale } from '../types/domain';
+import {
+  downloadExcelWorkbook,
+  drawHeroBanner,
+  drawKpiCardsRow,
+  drawSectionHeader,
+  embedChartPng,
+  renderHorizontalBarChartBase64,
+  renderStackedMonthlyChartBase64,
+  styleDataCell,
+  styleTableHeaderRow,
+  styleTotalRow,
+} from './excelDashboardBuilder';
 
 export type SheetClassification =
   | 'transactions'
@@ -661,66 +674,391 @@ export async function listImportBatches(): Promise<ImportBatch[]> {
   }
 }
 
-export function exportPriceMatrixExcel(
+export async function exportPriceMatrixExcel(
   products: Product[],
   customers: Customer[],
   prices: CustomerPrice[]
-): void {
+): Promise<void> {
   const priceMap = new Map<string, number>();
   prices.forEach((p) => {
     if (p.isActive) priceMap.set(`${p.customerId}__${p.productId}`, p.unitPriceSatang);
   });
 
-  const rows = products.map((p) => {
-    const row: Record<string, string | number> = {
-      'ชื่อสินค้า / รุ่น': p.name,
-      'SKU': p.sku,
-      'หน่วยนับ': p.unit,
-      'ราคาปลีก (฿)': satangToBaht(p.retailPriceSatang || 0),
-      'ราคาส่งมาตรฐาน (฿)': satangToBaht(p.wholesalePriceSatang || 0),
-    };
-    customers.forEach((c) => {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'LUXURY WATCH POS';
+  wb.created = new Date();
+
+  const totalCells = products.length * customers.length;
+  let configuredCells = 0;
+  const customerCoverage = customers.map((c) => {
+    let cnt = 0;
+    let sumBaht = 0;
+    products.forEach((p) => {
       const val = priceMap.get(`${c.id}__${p.id}`);
-      row[c.name] = val ? satangToBaht(val) : '';
+      if (val && val > 0) {
+        cnt++;
+        configuredCells++;
+        sumBaht += satangToBaht(val);
+      }
     });
-    return row;
+    return {
+      name: c.name,
+      count: cnt,
+      pct: products.length > 0 ? (cnt / products.length) * 100 : 0,
+      avgBaht: cnt > 0 ? sumBaht / cnt : 0,
+    };
   });
 
-  const ws = XLSX.utils.json_to_sheet(rows);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'ราคาส่งลูกค้า');
-  XLSX.writeFile(wb, `LuxuryWatch_CustomerPriceMatrix_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  const coveragePct = totalCells > 0 ? (configuredCells / totalCells) * 100 : 0;
+  const unconfiguredCells = Math.max(0, totalCells - configuredCells);
+
+  // Sheet 1: Dashboard สรุปราคาขายเฉพาะลูกค้า
+  const dash = wb.addWorksheet('Dashboard_สรุปราคา', {
+    properties: { tabColor: { argb: 'FFC7B9FA' } },
+  });
+  dash.columns = [
+    { width: 8 },
+    { width: 26 },
+    { width: 16 },
+    { width: 16 },
+    { width: 16 },
+    { width: 16 },
+    { width: 16 },
+    { width: 16 },
+  ];
+
+  drawHeroBanner(
+    dash,
+    'LUXURY WATCH — แดชบอร์ดสรุปเรทราคาขายเฉพาะลูกค้า (Price Matrix)',
+    `สรุปจำนวนสินค้า ร้านค้าลูกค้า ความครอบคลุมของราคา และสถิติเปรียบเทียบ · ส่งออกเมื่อ ${new Date().toLocaleString('th-TH')}`,
+    8
+  );
+
+  const nextRow = drawKpiCardsRow(
+    dash,
+    4,
+    [
+      {
+        label: 'จำนวนสินค้าทั้งหมด',
+        value: products.length,
+        numFmt: '#,##0" รุ่น"',
+        sub: 'รายการในตาราง Matrix',
+        palette: 'lavender',
+      },
+      {
+        label: 'จำนวนร้านค้าลูกค้า',
+        value: customers.length,
+        numFmt: '#,##0" ร้าน"',
+        sub: 'รองรับเรทราคาเฉพาะราย',
+        palette: 'sky',
+      },
+      {
+        label: 'ช่องที่กำหนดราคาแล้ว',
+        value: configuredCells,
+        numFmt: '#,##0" ช่อง"',
+        sub: `ครอบคลุม ${coveragePct.toFixed(1)}% ของทั้งหมด`,
+        palette: 'mint',
+      },
+      {
+        label: 'ช่องที่ยังไม่ได้กำหนด',
+        value: unconfiguredCells,
+        numFmt: '#,##0" ช่อง"',
+        sub: `ใช้ราคามาตรฐานแทนชั่วคราว`,
+        palette: 'butter',
+      },
+    ],
+    2,
+    0
+  );
+
+  dash.getRow(nextRow).height = 10;
+  const chartHeaderRow = nextRow + 1;
+  drawSectionHeader(dash, chartHeaderRow, 1, 8, 'Top 10 ร้านค้าที่กำหนดเรทราคาเฉพาะครบถ้วนที่สุด', 'FFE3F6EE', 'FF1F6F56');
+
+  const sortedCustCov = [...customerCoverage].sort((a, b) => b.count - a.count);
+  const covChartImg = renderHorizontalBarChartBase64(
+    'จำนวนสินค้าที่มีเรทราคาเฉพาะต่อร้านค้า (Top 10)',
+    sortedCustCov.slice(0, 10).map((c) => ({
+      label: c.name,
+      value: c.count,
+      tipLabel: `${c.count}/${products.length} รุ่น (${c.pct.toFixed(0)}%)`,
+    }))
+  );
+
+  const cStart = chartHeaderRow + 1;
+  for (let r = cStart; r < cStart + 15; r++) dash.getRow(r).height = 20;
+  embedChartPng(wb, dash, covChartImg, 0.15, cStart - 0.7, 760, 326);
+
+  let curR = cStart + 15;
+  drawSectionHeader(dash, curR, 1, 8, 'สรุปความครอบคลุมเรทราคารายร้านค้า', 'FFEDE9FE', 'FF4B368A');
+  curR++;
+  const hR = dash.getRow(curR);
+  ['ลำดับ', 'ชื่อลูกค้า / ร้านค้า', 'กำหนดราคาแล้ว (รุ่น)', 'ยังไม่กำหนด (รุ่น)', 'ความครอบคลุม (%)', 'ราคาเฉลี่ยต่อชิ้น (฿)', 'สถานะ', 'หมายเหตุ'].forEach((h, i) => {
+    const cell = hR.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { vertical: 'middle', horizontal: i === 0 || i === 6 ? 'center' : i === 1 || i === 7 ? 'left' : 'right' };
+  });
+  styleTableHeaderRow(hR, 1, 8);
+  curR++;
+
+  sortedCustCov.forEach((c, idx) => {
+    const r = dash.getRow(curR);
+    r.height = 20;
+    const zebra = idx % 2 === 1;
+    const missing = Math.max(0, products.length - c.count);
+    r.getCell(1).value = idx + 1;
+    styleDataCell(r.getCell(1), { zebra, align: 'center' });
+    r.getCell(2).value = c.name;
+    styleDataCell(r.getCell(2), { zebra, align: 'left', bold: true });
+    r.getCell(3).value = c.count;
+    styleDataCell(r.getCell(3), { zebra, align: 'right', bold: true, colorArgb: 'FF1F6F56', numFmt: '#,##0' });
+    r.getCell(4).value = missing;
+    styleDataCell(r.getCell(4), { zebra, align: 'right', colorArgb: missing > 0 ? 'FF946118' : 'FF6E6771', numFmt: '#,##0' });
+    r.getCell(5).value = c.pct / 100;
+    styleDataCell(r.getCell(5), { zebra, align: 'right', numFmt: '0.0%' });
+    r.getCell(6).value = Math.round(c.avgBaht);
+    styleDataCell(r.getCell(6), { zebra, align: 'right', numFmt: '#,##0' });
+    r.getCell(7).value = c.count === products.length ? 'ครบทุกรุ่น' : c.count > 0 ? 'กำหนดบางส่วน' : 'ยังไม่กำหนด';
+    styleDataCell(r.getCell(7), {
+      zebra,
+      align: 'center',
+      fillArgb: c.count > 0 ? 'FFE3F6EE' : 'FFFEF3DC',
+      colorArgb: c.count > 0 ? 'FF1F6F56' : 'FF946118',
+    });
+    r.getCell(8).value = 'อ้างอิงแท็บ ราคาส่งลูกค้า';
+    styleDataCell(r.getCell(8), { zebra, align: 'left', colorArgb: 'FF6E6771' });
+    curR++;
+  });
+
+  // Sheet 2: ตาราง Matrix ราคาส่งลูกค้า (พร้อมสีพาสเทล)
+  const ws = wb.addWorksheet('ราคาส่งลูกค้า', {
+    properties: { tabColor: { argb: 'FFA5DFC7' } },
+  });
+  const totalCols = 5 + customers.length;
+  ws.columns = [
+    { width: 26 },
+    { width: 14 },
+    { width: 10 },
+    { width: 14 },
+    { width: 16 },
+    ...customers.map(() => ({ width: 15 })),
+  ];
+  drawHeroBanner(ws, 'ตารางราคาส่งเฉพาะลูกค้าทั้งหมด (Customer Price Matrix)', 'สีเขียวอ่อน = กำหนดราคาแล้ว · สีเหลืองอ่อน = ยังไม่กำหนดราคา', totalCols);
+  ws.views = [{ state: 'frozen', xSplit: 5, ySplit: 4, showGridLines: true }];
+
+  const mHead = ws.getRow(4);
+  ['ชื่อสินค้า / รุ่น', 'SKU', 'หน่วยนับ', 'ราคาปลีก (฿)', 'ราคาส่งมาตรฐาน (฿)', ...customers.map((c) => c.name)].forEach((h, i) => {
+    const cell = mHead.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { vertical: 'middle', horizontal: i <= 2 ? 'left' : 'right', wrapText: true };
+  });
+  styleTableHeaderRow(mHead, 1, totalCols);
+
+  products.forEach((p, idx) => {
+    const r = ws.getRow(5 + idx);
+    r.height = 20;
+    const zebra = idx % 2 === 1;
+    r.getCell(1).value = p.name;
+    styleDataCell(r.getCell(1), { zebra, align: 'left', bold: true });
+    r.getCell(2).value = p.sku;
+    styleDataCell(r.getCell(2), { zebra, align: 'left' });
+    r.getCell(3).value = p.unit;
+    styleDataCell(r.getCell(3), { zebra, align: 'center' });
+    r.getCell(4).value = satangToBaht(p.retailPriceSatang || 0);
+    styleDataCell(r.getCell(4), { zebra, align: 'right', numFmt: '#,##0' });
+    r.getCell(5).value = satangToBaht(p.wholesalePriceSatang || 0);
+    styleDataCell(r.getCell(5), { zebra, align: 'right', bold: true, numFmt: '#,##0' });
+
+    customers.forEach((c, cIdx) => {
+      const val = priceMap.get(`${c.id}__${p.id}`);
+      const cell = r.getCell(6 + cIdx);
+      if (val && val > 0) {
+        cell.value = satangToBaht(val);
+        styleDataCell(cell, {
+          align: 'right',
+          bold: true,
+          fillArgb: 'FFE9F9F1',
+          colorArgb: 'FF1F6F56',
+          numFmt: '#,##0',
+        });
+      } else {
+        cell.value = '';
+        styleDataCell(cell, {
+          align: 'right',
+          fillArgb: 'FFFFFBE6',
+          colorArgb: 'FF946118',
+        });
+      }
+    });
+  });
+
+  await downloadExcelWorkbook(wb, `LuxuryWatch_CustomerPriceMatrix_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
-export function exportSalesMatrix31x12Excel(sales: Sale[], yearCE: number): void {
+export async function exportSalesMatrix31x12Excel(sales: Sale[], yearCE: number): Promise<void> {
   const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-  const grid: Record<string, string | number>[] = [];
+  const validSales = sales.filter((s) => s.status !== 'cancelled' && s.status !== 'returned');
+
+  const monthlyCashBaht = new Array(12).fill(0);
+  const monthlyCreditBaht = new Array(12).fill(0);
+  const grid: { day: number; cells: (number | null)[]; rowSum: number }[] = [];
 
   for (let day = 1; day <= 31; day++) {
-    const row: Record<string, string | number> = { 'วันที่': day };
+    const cells: (number | null)[] = [];
     let rowSum = 0;
     for (let m = 1; m <= 12; m++) {
       const daysInMonth = new Date(yearCE, m, 0).getDate();
       if (day > daysInMonth) {
-        row[thaiMonths[m - 1]] = '-';
+        cells.push(null);
       } else {
         const key = `${yearCE}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-        const sumSatang = sales
-          .filter((s) => s.dateKey === key && s.status !== 'cancelled' && s.status !== 'returned')
-          .reduce((acc, s) => acc + s.grandTotalSatang, 0);
+        const daySales = validSales.filter((s) => s.dateKey === key);
+        const sumSatang = daySales.reduce((acc, s) => acc + s.grandTotalSatang, 0);
+        const creditSatang = daySales.reduce((acc, s) => acc + (s.outstandingSatang || 0), 0);
+        const cashSatang = Math.max(0, sumSatang - creditSatang);
+        monthlyCashBaht[m - 1] += satangToBaht(cashSatang);
+        monthlyCreditBaht[m - 1] += satangToBaht(creditSatang);
         const baht = satangToBaht(sumSatang);
-        row[thaiMonths[m - 1]] = baht;
+        cells.push(baht);
         rowSum += baht;
       }
     }
-    row['รวมทั้งปี (฿)'] = rowSum;
-    grid.push(row);
+    grid.push({ day, cells, rowSum });
   }
 
-  const ws = XLSX.utils.json_to_sheet(grid);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, `Matrix_${yearCE}`);
-  XLSX.writeFile(wb, `LuxuryWatch_Matrix31x12_${yearCE}.xlsx`);
+  const totalYearBaht = grid.reduce((s, r) => s + r.rowSum, 0);
+  const totalCashBaht = monthlyCashBaht.reduce((s, v) => s + v, 0);
+  const totalCreditBaht = monthlyCreditBaht.reduce((s, v) => s + v, 0);
+  const activeDays = grid.reduce((cnt, r) => cnt + r.cells.filter((v) => v !== null && v > 0).length, 0);
+  const avgPerActiveDay = activeDays > 0 ? totalYearBaht / activeDays : 0;
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'LUXURY WATCH POS';
+  wb.created = new Date();
+
+  // Sheet 1: Dashboard สรุปยอดปี (31x12)
+  const dash = wb.addWorksheet(`Dashboard_ปี${yearCE + 543}`, {
+    properties: { tabColor: { argb: 'FFC7B9FA' } },
+  });
+  dash.columns = Array.from({ length: 8 }, () => ({ width: 17 }));
+
+  drawHeroBanner(
+    dash,
+    `LUXURY WATCH — แดชบอร์ดสรุปยอดขายรายวัน 31×12 ประจำปี พ.ศ. ${yearCE + 543}`,
+    `สรุปยอดขายรวม เงินสด ค้างชำระ ค่าเฉลี่ยต่อวัน และกราฟ 12 เดือน · ส่งออกเมื่อ ${new Date().toLocaleString('th-TH')}`,
+    8
+  );
+
+  const afterKpi = drawKpiCardsRow(
+    dash,
+    4,
+    [
+      {
+        label: 'ยอดขายรวมทั้งปี',
+        value: totalYearBaht,
+        numFmt: '"฿"#,##0',
+        sub: `ปี พ.ศ. ${yearCE + 543} (${yearCE})`,
+        palette: 'lavender',
+      },
+      {
+        label: 'เงินสด / โอนรับแล้ว',
+        value: totalCashBaht,
+        numFmt: '"฿"#,##0',
+        sub: `${totalYearBaht > 0 ? ((totalCashBaht / totalYearBaht) * 100).toFixed(1) : '0.0'}% ของยอดขาย`,
+        palette: 'mint',
+      },
+      {
+        label: 'ยอดค้างชำระ / เครดิต',
+        value: totalCreditBaht,
+        numFmt: '"฿"#,##0',
+        sub: `${totalYearBaht > 0 ? ((totalCreditBaht / totalYearBaht) * 100).toFixed(1) : '0.0'}% ของยอดขาย`,
+        palette: 'rose',
+      },
+      {
+        label: 'เฉลี่ยต่อวันที่มีการขาย',
+        value: Math.round(avgPerActiveDay),
+        numFmt: '"฿"#,##0',
+        sub: `ขายทั้งหมด ${activeDays} วันในรอบปี`,
+        palette: 'butter',
+      },
+    ],
+    2,
+    0
+  );
+
+  dash.getRow(afterKpi).height = 10;
+  const chRow = afterKpi + 1;
+  drawSectionHeader(dash, chRow, 1, 8, `กราฟเปรียบเทียบยอดขาย 12 เดือน (พ.ศ. ${yearCE + 543})`, 'FFE3F6EE', 'FF1F6F56');
+
+  const chartImg = renderStackedMonthlyChartBase64(
+    `สรุปยอดขาย 12 เดือน ปี พ.ศ. ${yearCE + 543}`,
+    thaiMonths.map((lbl, idx) => ({
+      label: lbl,
+      primary: monthlyCashBaht[idx],
+      secondary: monthlyCreditBaht[idx],
+    }))
+  );
+
+  const imgStart = chRow + 1;
+  for (let r = imgStart; r < imgStart + 15; r++) dash.getRow(r).height = 20;
+  embedChartPng(wb, dash, chartImg, 0.15, imgStart - 0.7, 760, 326);
+
+  // Sheet 2: Matrix 31x12
+  const ws = wb.addWorksheet(`Matrix_${yearCE}`, {
+    properties: { tabColor: { argb: 'FFAAD5F5' } },
+  });
+  ws.columns = [{ width: 10 }, ...thaiMonths.map(() => ({ width: 14 })), { width: 18 }];
+  drawHeroBanner(ws, `ตารางยอดขายรายวัน 31×12 ประจำปี พ.ศ. ${yearCE + 543}`, `แสดงยอดขายแยกวันที่ 1-31 ของทั้ง 12 เดือน`, 14);
+  ws.views = [{ state: 'frozen', xSplit: 1, ySplit: 4, showGridLines: true }];
+
+  const hR = ws.getRow(4);
+  ['วันที่', ...thaiMonths, 'รวมทั้งปี (฿)'].forEach((h, i) => {
+    const cell = hR.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { vertical: 'middle', horizontal: i === 0 ? 'center' : 'right' };
+  });
+  styleTableHeaderRow(hR, 1, 14, 'FFE4F2FC', 'FF235D8A');
+
+  grid.forEach((rowObj, idx) => {
+    const r = ws.getRow(5 + idx);
+    r.height = 20;
+    const zebra = idx % 2 === 1;
+    r.getCell(1).value = rowObj.day;
+    styleDataCell(r.getCell(1), { zebra, align: 'center', bold: true });
+
+    rowObj.cells.forEach((val, mIdx) => {
+      const cell = r.getCell(2 + mIdx);
+      if (val === null) {
+        cell.value = '-';
+        styleDataCell(cell, { zebra, align: 'center', colorArgb: 'FFB0A9B8' });
+      } else {
+        cell.value = val;
+        styleDataCell(cell, {
+          zebra,
+          align: 'right',
+          numFmt: '#,##0',
+          fillArgb: val > 0 ? 'FFE3F6EE' : undefined,
+          colorArgb: val > 0 ? 'FF1F6F56' : 'FFB0A9B8',
+        });
+      }
+    });
+
+    r.getCell(14).value = { formula: `SUM(B${5 + idx}:M${5 + idx})` };
+    styleDataCell(r.getCell(14), { zebra, align: 'right', bold: true, numFmt: '#,##0' });
+  });
+
+  const sumR = ws.getRow(36);
+  sumR.getCell(1).value = 'รวม';
+  sumR.getCell(1).alignment = { vertical: 'middle', horizontal: 'center' };
+  for (let col = 2; col <= 14; col++) {
+    const letter = ws.getColumn(col).letter;
+    sumR.getCell(col).value = { formula: `SUM(${letter}5:${letter}35)` };
+    sumR.getCell(col).numFmt = '"฿"#,##0';
+    sumR.getCell(col).alignment = { vertical: 'middle', horizontal: 'right' };
+  }
+  styleTotalRow(sumR, 1, 14);
+
+  await downloadExcelWorkbook(wb, `LuxuryWatch_Matrix31x12_${yearCE}.xlsx`);
 }
 
 export function exportFullBackupJson(data: Record<string, unknown>): void {

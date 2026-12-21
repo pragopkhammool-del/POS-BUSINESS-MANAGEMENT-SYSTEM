@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import {
   Grid,
   List,
@@ -19,6 +19,17 @@ import {
 import QRCode from 'qrcode';
 import { useStoreData } from '../contexts/StoreDataContext';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  downloadExcelWorkbook,
+  drawHeroBanner,
+  drawKpiCardsRow,
+  drawSectionHeader,
+  embedChartPng,
+  renderHorizontalBarChartBase64,
+  styleDataCell,
+  styleTableHeaderRow,
+  styleTotalRow,
+} from '../services/excelDashboardBuilder';
 import {
   archiveProduct,
   restockAllProductsAboveMin,
@@ -347,32 +358,213 @@ export function ProductsPage() {
     setQrPreview({ title: `${p.name} (${p.sku})`, url });
   };
 
-  const handleExportProductsExcel = () => {
-    const rows = filtered.map((p, idx) => {
+  const handleExportProductsExcel = async () => {
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'LUXURY WATCH POS';
+    wb.created = new Date();
+
+    let totalUnits = 0;
+    let readyCount = 0;
+    let lowCount = 0;
+    let totalStockValueBaht = 0;
+
+    const enriched = filtered.map((p) => {
       const s = stockMap.get(p.id);
-      const row: Record<string, string | number> = {
-        'ลำดับ': idx + 1,
-        'SKU': p.sku,
-        'ชื่อสินค้า / รุ่น': p.name,
-        'หมวดหมู่': p.category || '-',
-        'หน่วย': p.unit,
-        'คงเหลือ': s?.onHand || 0,
-        'ขายออกสะสม': s?.totalOut || 0,
-        'Min Stock': p.minStock ?? 5,
-        'ราคาปลีก (฿)': satangToBaht(p.retailPriceSatang || 0),
-        'ราคาส่งมาตรฐาน (฿)': satangToBaht(p.wholesalePriceSatang || 0),
-        'ราคาขั้นต่ำ (฿)': satangToBaht(p.minSellPriceSatang || 0),
-        'สถานะ': p.isActive ? 'เปิดขาย' : 'ปิดการขาย',
+      const onHand = s?.onHand || 0;
+      const minStock = p.minStock ?? 5;
+      const costBaht = satangToBaht(productCosts[p.id]?.weightedAvgCostSatang || productCosts[p.id]?.purchasePriceSatang || 0);
+      totalUnits += onHand;
+      if (onHand > minStock) readyCount++;
+      else lowCount++;
+      totalStockValueBaht += onHand * costBaht;
+      return {
+        p,
+        onHand,
+        totalOut: s?.totalOut || 0,
+        minStock,
+        retailBaht: satangToBaht(p.retailPriceSatang || 0),
+        wholesaleBaht: satangToBaht(p.wholesalePriceSatang || 0),
+        minSellBaht: satangToBaht(p.minSellPriceSatang || 0),
+        costBaht,
       };
-      if (canViewCosts) {
-        row['ต้นทุนเฉลี่ย (฿)'] = satangToBaht(productCosts[p.id]?.weightedAvgCostSatang || 0);
-      }
-      return row;
     });
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'รายการสินค้า');
-    XLSX.writeFile(wb, `LuxuryWatch_Products_${new Date().toISOString().slice(0, 10)}.xlsx`);
+
+    // Sheet 1: Dashboard สรุปสินค้า & สต๊อก
+    const dash = wb.addWorksheet('Dashboard_สรุปสินค้า', {
+      properties: { tabColor: { argb: 'FFC7B9FA' } },
+    });
+    dash.columns = Array.from({ length: 8 }, () => ({ width: 17 }));
+
+    drawHeroBanner(
+      dash,
+      'LUXURY WATCH — แดชบอร์ดสรุปสินค้าและสถานะสต๊อกคงเหลือ',
+      `สรุปจำนวนรุ่นสินค้า สินค้าพร้อมขาย (> Min) มูลค่าสต๊อก และอันดับยอดขาย · ส่งออกเมื่อ ${new Date().toLocaleString('th-TH')}`,
+      8
+    );
+
+    const kpiEndRow = drawKpiCardsRow(
+      dash,
+      4,
+      [
+        {
+          label: 'รายการสินค้าทั้งหมด',
+          value: enriched.length,
+          numFmt: '#,##0" รุ่น"',
+          sub: 'ตามตัวกรองปัจจุบัน',
+          palette: 'lavender',
+        },
+        {
+          label: 'พร้อมขาย (> Min ขั้นต่ำ)',
+          value: readyCount,
+          numFmt: '#,##0" รุ่น"',
+          sub: `${enriched.length > 0 ? ((readyCount / enriched.length) * 100).toFixed(1) : '0.0'}% ของสินค้าทั้งหมด`,
+          palette: 'mint',
+        },
+        {
+          label: 'ใกล้หมด / ต่ำกว่า Min',
+          value: lowCount,
+          numFmt: '#,##0" รุ่น"',
+          sub: lowCount > 0 ? 'ควรเติมสต๊อกเพิ่ม' : 'สต๊อกพร้อมขายทุกรุ่น',
+          palette: lowCount > 0 ? 'rose' : 'sky',
+        },
+        {
+          label: canViewCosts ? 'มูลค่าสต๊อกคงเหลือ' : 'จำนวนคงเหลือรวม',
+          value: canViewCosts ? Math.round(totalStockValueBaht) : totalUnits,
+          numFmt: canViewCosts ? '"฿"#,##0' : '#,##0" ชิ้น"',
+          sub: `คงเหลือรวม ${totalUnits.toLocaleString('th-TH')} หน่วย`,
+          palette: 'butter',
+        },
+      ],
+      2,
+      0
+    );
+
+    dash.getRow(kpiEndRow).height = 10;
+    const chRow = kpiEndRow + 1;
+    drawSectionHeader(dash, chRow, 1, 8, '10 อันดับสินค้าที่มีสต๊อกคงเหลือสูงสุด', 'FFE3F6EE', 'FF1F6F56');
+
+    const topStock = [...enriched].sort((a, b) => b.onHand - a.onHand).slice(0, 10);
+    const stockChartImg = renderHorizontalBarChartBase64(
+      'สินค้าคงเหลือสูงสุด 10 อันดับแรก (หน่วย)',
+      topStock.map((item) => ({
+        label: item.p.name,
+        value: item.onHand,
+        tipLabel: `${item.onHand.toLocaleString('th-TH')} ${item.p.unit} (Min: ${item.minStock})`,
+      }))
+    );
+
+    const imgStart = chRow + 1;
+    for (let r = imgStart; r < imgStart + 15; r++) dash.getRow(r).height = 20;
+    embedChartPng(wb, dash, stockChartImg, 0.15, imgStart - 0.7, 760, 326);
+
+    // Sheet 2: รายการสินค้า (Detail Sheet)
+    const ws = wb.addWorksheet('รายการสินค้า', {
+      properties: { tabColor: { argb: 'FFA5DFC7' } },
+    });
+    const totalCols = canViewCosts ? 13 : 12;
+    ws.columns = [
+      { width: 8 },
+      { width: 15 },
+      { width: 28 },
+      { width: 18 },
+      { width: 10 },
+      { width: 12 },
+      { width: 14 },
+      { width: 12 },
+      { width: 15 },
+      { width: 17 },
+      { width: 15 },
+      { width: 14 },
+      ...(canViewCosts ? [{ width: 16 }] : []),
+    ];
+    drawHeroBanner(ws, 'รายการสินค้า ราคา และสต๊อกคงเหลือทั้งหมด', `จำนวน ${enriched.length} รายการ · อ้างอิงฐานข้อมูลจริง`, totalCols);
+    ws.views = [{ state: 'frozen', xSplit: 3, ySplit: 4, showGridLines: true }];
+
+    const headers = [
+      'ลำดับ',
+      'SKU',
+      'ชื่อสินค้า / รุ่น',
+      'หมวดหมู่',
+      'หน่วย',
+      'คงเหลือ',
+      'ขายออกสะสม',
+      'Min Stock',
+      'ราคาปลีก (฿)',
+      'ราคาส่งมาตรฐาน (฿)',
+      'ราคาขั้นต่ำ (฿)',
+      'สถานะสต๊อก',
+      ...(canViewCosts ? ['ต้นทุนเฉลี่ย (฿)'] : []),
+    ];
+    const hR = ws.getRow(4);
+    headers.forEach((h, i) => {
+      const cell = hR.getCell(i + 1);
+      cell.value = h;
+      cell.alignment = { vertical: 'middle', horizontal: i === 0 || i === 4 || i === 11 ? 'center' : i <= 3 ? 'left' : 'right' };
+    });
+    styleTableHeaderRow(hR, 1, totalCols);
+
+    enriched.forEach((item, idx) => {
+      const r = ws.getRow(5 + idx);
+      r.height = 20;
+      const zebra = idx % 2 === 1;
+      const isReady = item.onHand > item.minStock;
+      r.getCell(1).value = idx + 1;
+      styleDataCell(r.getCell(1), { zebra, align: 'center' });
+      r.getCell(2).value = item.p.sku;
+      styleDataCell(r.getCell(2), { zebra, align: 'left' });
+      r.getCell(3).value = item.p.name;
+      styleDataCell(r.getCell(3), { zebra, align: 'left', bold: true });
+      r.getCell(4).value = item.p.category || '-';
+      styleDataCell(r.getCell(4), { zebra, align: 'left' });
+      r.getCell(5).value = item.p.unit;
+      styleDataCell(r.getCell(5), { zebra, align: 'center' });
+      r.getCell(6).value = item.onHand;
+      styleDataCell(r.getCell(6), {
+        zebra,
+        align: 'right',
+        bold: true,
+        colorArgb: isReady ? 'FF1F6F56' : 'FFA63C60',
+        numFmt: '#,##0',
+      });
+      r.getCell(7).value = item.totalOut;
+      styleDataCell(r.getCell(7), { zebra, align: 'right', numFmt: '#,##0' });
+      r.getCell(8).value = item.minStock;
+      styleDataCell(r.getCell(8), { zebra, align: 'right', numFmt: '#,##0' });
+      r.getCell(9).value = item.retailBaht;
+      styleDataCell(r.getCell(9), { zebra, align: 'right', numFmt: '#,##0' });
+      r.getCell(10).value = item.wholesaleBaht;
+      styleDataCell(r.getCell(10), { zebra, align: 'right', bold: true, numFmt: '#,##0' });
+      r.getCell(11).value = item.minSellBaht;
+      styleDataCell(r.getCell(11), { zebra, align: 'right', numFmt: '#,##0' });
+      r.getCell(12).value = !item.p.isActive ? 'ปิดการขาย' : isReady ? 'พร้อมขาย (>Min)' : 'ต่ำกว่า Min';
+      styleDataCell(r.getCell(12), {
+        zebra,
+        align: 'center',
+        fillArgb: !item.p.isActive ? 'FFF1EFF5' : isReady ? 'FFE3F6EE' : 'FFFDE8EE',
+        colorArgb: !item.p.isActive ? 'FF6E6771' : isReady ? 'FF1F6F56' : 'FFA63C60',
+      });
+      if (canViewCosts) {
+        r.getCell(13).value = item.costBaht;
+        styleDataCell(r.getCell(13), { zebra, align: 'right', numFmt: '#,##0' });
+      }
+    });
+
+    if (enriched.length > 0) {
+      const sumR = ws.getRow(5 + enriched.length);
+      const lastR = 4 + enriched.length;
+      sumR.getCell(1).value = '';
+      sumR.getCell(2).value = '';
+      sumR.getCell(3).value = `รวมทั้งหมด (${enriched.length} รายการ)`;
+      sumR.getCell(6).value = { formula: `SUM(F5:F${lastR})` };
+      sumR.getCell(6).numFmt = '#,##0';
+      sumR.getCell(6).alignment = { vertical: 'middle', horizontal: 'right' };
+      sumR.getCell(7).value = { formula: `SUM(G5:G${lastR})` };
+      sumR.getCell(7).numFmt = '#,##0';
+      sumR.getCell(7).alignment = { vertical: 'middle', horizontal: 'right' };
+      styleTotalRow(sumR, 1, totalCols);
+    }
+
+    await downloadExcelWorkbook(wb, `LuxuryWatch_Products_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   const getFallbackImage = (p: Product) => {

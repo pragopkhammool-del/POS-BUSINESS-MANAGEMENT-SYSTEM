@@ -1,6 +1,18 @@
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 import { KEY_10_CUSTOMERS, type MonthlyLedger } from '../types/domain';
 import { satangToBaht } from '../utils/formatters';
+import {
+  downloadExcelWorkbook,
+  drawHeroBanner,
+  drawKpiCardsRow,
+  drawSectionHeader,
+  embedChartPng,
+  renderHorizontalBarChartBase64,
+  renderStackedMonthlyChartBase64,
+  styleDataCell,
+  styleTableHeaderRow,
+  styleTotalRow,
+} from './excelDashboardBuilder';
 
 export const THAI_MONTHS_SHORT = [
   'ม.ค.',
@@ -282,76 +294,583 @@ export function aggregateLedgersForPeriod(
   };
 }
 
-export function exportAnnualReportExcel(
+export async function exportAnnualReportExcel(
   ledgers: MonthlyLedger[],
   yearKey: string,
   monthFilter: number | 'all'
-): void {
+): Promise<void> {
   const view = aggregateLedgersForPeriod(ledgers, yearKey, monthFilter);
   const yearLabel = yearKey === 'all' ? 'ทุกปี' : `พ.ศ.${Number(yearKey) + 543}`;
   const periodLabel = monthFilter === 'all' ? 'ทั้งปี' : THAI_MONTHS_FULL[monthFilter - 1];
+  const generatedAt = new Date().toLocaleString('th-TH');
 
-  // Sheet 1: Monthly Overview
-  const monthlySheetRows = view.monthlyRows.map((m) => ({
-    'เดือน': m.fullLabel,
-    'ยอดขายรวม (บาท)': satangToBaht(m.totalSatang),
-    'ยอดเงินสด (บาท)': satangToBaht(m.cashSatang),
-    'ยอดเครดิต/ค้างชำระ (บาท)': satangToBaht(m.creditSatang),
-    'จำนวนบิล': m.billsCount,
-    'จำนวนชิ้นที่ขาย': m.units,
-    'สัดส่วน (%)': Number(m.sharePct.toFixed(2)),
-  }));
-  monthlySheetRows.push({
-    'เดือน': `รวม (${yearLabel} - ${periodLabel})`,
-    'ยอดขายรวม (บาท)': satangToBaht(view.totalSalesSatang),
-    'ยอดเงินสด (บาท)': satangToBaht(view.cashSalesSatang),
-    'ยอดเครดิต/ค้างชำระ (บาท)': satangToBaht(view.creditSalesSatang),
-    'จำนวนบิล': view.billsCount,
-    'จำนวนชิ้นที่ขาย': view.totalUnits,
-    'สัดส่วน (%)': 100,
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'LUXURY WATCH POS';
+  wb.created = new Date();
+
+  const totalBaht = satangToBaht(view.totalSalesSatang);
+  const cashBaht = satangToBaht(view.cashSalesSatang);
+  const creditBaht = satangToBaht(view.creditSalesSatang);
+  const cashPct = totalBaht > 0 ? (cashBaht / totalBaht) * 100 : 0;
+  const creditPct = totalBaht > 0 ? (creditBaht / totalBaht) * 100 : 0;
+
+  // =========================================================================
+  // SHEET 1: DASHBOARD สรุปภาพรวม (Pastel Executive Dashboard + Embedded Charts)
+  // =========================================================================
+  const dash = wb.addWorksheet('Dashboard_สรุปภาพรวม', {
+    properties: { tabColor: { argb: 'FFC7B9FA' } },
   });
 
-  const buildCustomerSheet = (rows: CustomerAnnualSummaryRow[]) =>
-    rows.map((c, idx) => {
-      const obj: Record<string, string | number> = {
-        'อันดับ': idx + 1,
-        'ชื่อลูกค้า': c.customerName,
-        'กลุ่ม': c.isKey10 ? 'ลูกค้าสำคัญ (10 รายหลัก)' : 'ลูกค้าทั่วไป',
-      };
-      THAI_MONTHS_SHORT.forEach((mLabel, mIdx) => {
-        obj[mLabel] = satangToBaht(c.monthlySatang[mIdx]);
-      });
-      obj['ยอดซื้อรวมช่วงที่เลือก (บาท)'] = satangToBaht(c.totalSatang);
-      obj['เงินสด (บาท)'] = satangToBaht(c.cashSatang);
-      obj['ค้างชำระ/เครดิต (บาท)'] = satangToBaht(c.creditSatang);
-      obj['จำนวนบิล'] = c.billsCount;
-      obj['จำนวนชิ้น'] = c.units;
-      obj['สัดส่วน (%)'] = Number(c.sharePct.toFixed(2));
-      return obj;
-    });
+  // Set 10 clean columns across the Dashboard
+  dash.columns = [
+    { width: 8 },
+    { width: 24 },
+    { width: 16 },
+    { width: 16 },
+    { width: 16 },
+    { width: 14 },
+    { width: 14 },
+    { width: 14 },
+    { width: 14 },
+    { width: 18 },
+  ];
 
+  drawHeroBanner(
+    dash,
+    `LUXURY WATCH — แดชบอร์ดสรุปยอดขาย ลูกค้า และสินค้าขายดี (${yearLabel} · ${periodLabel})`,
+    `สรุปรายเดือน ยอดเงินสด ค้างชำระ (เครดิต) ลูกค้าสำคัญ 10 ราย และ Top 10 สินค้าขายดี · ส่งออกเมื่อ ${generatedAt}`,
+    10
+  );
+
+  const afterKpiRow = drawKpiCardsRow(
+    dash,
+    4,
+    [
+      {
+        label: 'ยอดขายรวมสุทธิ',
+        value: totalBaht,
+        numFmt: '"฿"#,##0',
+        sub: `${view.billsCount.toLocaleString('th-TH')} บิล · ${view.totalUnits.toLocaleString('th-TH')} ชิ้น`,
+        palette: 'lavender',
+      },
+      {
+        label: 'ยอดเงินสดรับชำระแล้ว',
+        value: cashBaht,
+        numFmt: '"฿"#,##0',
+        sub: `คิดเป็น ${cashPct.toFixed(1)}% ของยอดขาย`,
+        palette: 'mint',
+      },
+      {
+        label: 'ยอดเครดิต / ค้างชำระ',
+        value: creditBaht,
+        numFmt: '"฿"#,##0',
+        sub: `คิดเป็น ${creditPct.toFixed(1)}% ของยอดขาย`,
+        palette: 'rose',
+      },
+      {
+        label: 'จำนวนสินค้าขายออก',
+        value: view.totalUnits,
+        numFmt: '#,##0" ชิ้น"',
+        sub: `จากสินค้าที่มีการซื้อ ${view.allProducts.length} รุ่น`,
+        palette: 'butter',
+      },
+      {
+        label: 'ลูกค้าที่มียอดซื้อ',
+        value: view.activeCustomersCount,
+        numFmt: '#,##0" ราย"',
+        sub: `รวมลูกค้าสำคัญ 10 รายหลัก`,
+        palette: 'sky',
+      },
+    ],
+    2,
+    0
+  );
+
+  dash.getRow(afterKpiRow).height = 10;
+
+  // Embedded Charts Section
+  const chartHeaderRow = afterKpiRow + 1;
+  drawSectionHeader(dash, chartHeaderRow, 1, 5, 'กราฟยอดขายรายเดือน (เงินสด vs ค้างชำระ/เครดิต)', 'FFE3F6EE', 'FF1F6F56');
+  drawSectionHeader(dash, chartHeaderRow, 6, 10, 'สินค้าขายดีที่สุด 10 อันดับแรก (Top 10)', 'FFFDE8EE', 'FFA63C60');
+
+  const monthlyChartImg = renderStackedMonthlyChartBase64(
+    `ยอดขายรายเดือน ${yearLabel} (เงินสด vs เครดิต)`,
+    view.monthlyRows.map((m) => ({
+      label: m.label,
+      primary: satangToBaht(m.cashSatang),
+      secondary: satangToBaht(m.creditSatang),
+    }))
+  );
+  const top10ChartImg = renderHorizontalBarChartBase64(
+    `Top 10 สินค้าขายดี (${periodLabel})`,
+    view.top10Products.map((p) => ({
+      label: p.productName,
+      value: satangToBaht(p.totalSatang),
+      tipLabel: `${p.units.toLocaleString('th-TH')} ${p.unit} · ฿${Math.round(satangToBaht(p.totalSatang)).toLocaleString('th-TH')}`,
+    }))
+  );
+
+  const chartStartRow = chartHeaderRow + 1;
+  for (let r = chartStartRow; r < chartStartRow + 15; r++) {
+    dash.getRow(r).height = 20;
+  }
+
+  embedChartPng(wb, dash, monthlyChartImg, 0.1, chartStartRow - 0.7, 560, 240);
+  embedChartPng(wb, dash, top10ChartImg, 5.1, chartStartRow - 0.7, 560, 240);
+
+  // Executive Key 10 Customers Table right on Dashboard
   const key10Rows = view.customerRows
     .filter((c) => c.isKey10)
     .sort((a, b) => a.keyOrder - b.keyOrder);
 
-  const productRows = view.top10Products.map((p) => ({
-    'อันดับ': p.rank,
-    'สินค้า': p.productName,
-    'หน่วย': p.unit,
-    'จำนวนที่ขาย': p.units,
-    'ยอดขายรวม (บาท)': satangToBaht(p.totalSatang),
-    'ราคาเฉลี่ย/หน่วย (บาท)': satangToBaht(p.avgPriceSatang),
-    'สัดส่วนรายได้ (%)': Number(p.sharePct.toFixed(2)),
-    'ลูกค้าที่ซื้อเด่น': p.topCustomer,
-  }));
+  let curRow = chartStartRow + 15;
+  drawSectionHeader(
+    dash,
+    curRow,
+    1,
+    10,
+    `สรุปยอดซื้อ ลูกค้าคนสำคัญ 10 รายหลัก (${yearLabel} · ${periodLabel})`,
+    'FFEDE9FE',
+    'FF4B368A'
+  );
+  curRow++;
 
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(monthlySheetRows), 'สรุปรายเดือน');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buildCustomerSheet(key10Rows)), 'ลูกค้าสำคัญ_10ราย');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(buildCustomerSheet(view.customerRows)), 'ลูกค้าทั้งหมด');
-  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(productRows), 'Top10_สินค้าขายดี');
+  const dashCustHeaders = [
+    'ลำดับ',
+    'ชื่อลูกค้า',
+    'ยอดซื้อรวม (฿)',
+    'เงินสด (฿)',
+    'ค้างชำระ/เครดิต (฿)',
+    'จำนวนบิล',
+    'จำนวนชิ้น',
+    'สัดส่วน',
+    'สถานะเครดิต',
+    'กลุ่มลูกค้า',
+  ];
+  const hRow = dash.getRow(curRow);
+  dashCustHeaders.forEach((h, i) => {
+    const cell = hRow.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { vertical: 'middle', horizontal: i === 0 ? 'center' : i === 1 || i >= 8 ? 'left' : 'right' };
+  });
+  styleTableHeaderRow(hRow, 1, 10);
+  curRow++;
 
-  XLSX.writeFile(wb, `LuxuryWatch_AnnualDashboard_${yearLabel}_${periodLabel}.xlsx`);
+  const firstKey10DataRow = curRow;
+  key10Rows.forEach((c, idx) => {
+    const r = dash.getRow(curRow);
+    r.height = 21;
+    const zebra = idx % 2 === 1;
+    const cTotal = satangToBaht(c.totalSatang);
+    const cCash = satangToBaht(c.cashSatang);
+    const cCredit = satangToBaht(c.creditSatang);
+
+    r.getCell(1).value = idx + 1;
+    styleDataCell(r.getCell(1), { zebra, align: 'center', bold: true, colorArgb: 'FF6B5A8E' });
+
+    r.getCell(2).value = c.customerName;
+    styleDataCell(r.getCell(2), { zebra, align: 'left', bold: true });
+
+    r.getCell(3).value = cTotal;
+    styleDataCell(r.getCell(3), { zebra, align: 'right', bold: true, numFmt: '#,##0' });
+
+    r.getCell(4).value = cCash;
+    styleDataCell(r.getCell(4), { zebra, align: 'right', colorArgb: 'FF1F6F56', numFmt: '#,##0' });
+
+    r.getCell(5).value = cCredit;
+    styleDataCell(r.getCell(5), {
+      zebra,
+      align: 'right',
+      colorArgb: cCredit > 0 ? 'FFA63C60' : 'FF6E6771',
+      fillArgb: cCredit > 0 ? 'FFFFF1F4' : undefined,
+      bold: cCredit > 0,
+      numFmt: '#,##0',
+    });
+
+    r.getCell(6).value = c.billsCount;
+    styleDataCell(r.getCell(6), { zebra, align: 'right', numFmt: '#,##0' });
+
+    r.getCell(7).value = c.units;
+    styleDataCell(r.getCell(7), { zebra, align: 'right', numFmt: '#,##0' });
+
+    r.getCell(8).value = c.sharePct / 100;
+    styleDataCell(r.getCell(8), { zebra, align: 'right', numFmt: '0.0%' });
+
+    r.getCell(9).value = cCredit > 0 ? 'มียอดค้างชำระ' : cTotal > 0 ? 'ชำระครบแล้ว' : 'ยังไม่มียอดช่วงนี้';
+    styleDataCell(r.getCell(9), {
+      zebra,
+      align: 'center',
+      colorArgb: cCredit > 0 ? 'FFA63C60' : cTotal > 0 ? 'FF1F6F56' : 'FF6E6771',
+      fillArgb: cCredit > 0 ? 'FFFDE8EE' : cTotal > 0 ? 'FFE3F6EE' : undefined,
+    });
+
+    r.getCell(10).value = 'ลูกค้าสำคัญ 10 ราย';
+    styleDataCell(r.getCell(10), { zebra, align: 'center', colorArgb: 'FF5A459E' });
+
+    curRow++;
+  });
+
+  const lastKey10DataRow = curRow - 1;
+  if (key10Rows.length > 0) {
+    const tRow = dash.getRow(curRow);
+    tRow.getCell(1).value = '';
+    tRow.getCell(2).value = `รวมลูกค้าสำคัญ (${key10Rows.length} ราย)`;
+    tRow.getCell(3).value = { formula: `SUM(C${firstKey10DataRow}:C${lastKey10DataRow})` };
+    tRow.getCell(3).numFmt = '"฿"#,##0';
+    tRow.getCell(4).value = { formula: `SUM(D${firstKey10DataRow}:D${lastKey10DataRow})` };
+    tRow.getCell(4).numFmt = '"฿"#,##0';
+    tRow.getCell(5).value = { formula: `SUM(E${firstKey10DataRow}:E${lastKey10DataRow})` };
+    tRow.getCell(5).numFmt = '"฿"#,##0';
+    tRow.getCell(6).value = { formula: `SUM(F${firstKey10DataRow}:F${lastKey10DataRow})` };
+    tRow.getCell(6).numFmt = '#,##0';
+    tRow.getCell(7).value = { formula: `SUM(G${firstKey10DataRow}:G${lastKey10DataRow})` };
+    tRow.getCell(7).numFmt = '#,##0';
+    tRow.getCell(8).value = { formula: `SUM(H${firstKey10DataRow}:H${lastKey10DataRow})` };
+    tRow.getCell(8).numFmt = '0.0%';
+    tRow.getCell(9).value = '';
+    tRow.getCell(10).value = '';
+    styleTotalRow(tRow, 1, 10);
+    for (let c = 3; c <= 8; c++) {
+      tRow.getCell(c).alignment = { vertical: 'middle', horizontal: 'right' };
+    }
+    curRow += 2;
+  }
+
+  // Monthly Quick Summary right below on Dashboard
+  drawSectionHeader(
+    dash,
+    curRow,
+    1,
+    10,
+    `ตารางสรุปยอดขาย 12 เดือน (${yearLabel})`,
+    'FFE4F2FC',
+    'FF235D8A'
+  );
+  curRow++;
+
+  const mDashHeaders = [
+    'เดือนที่',
+    'ชื่อเดือน',
+    'ยอดขายรวม (฿)',
+    'ยอดเงินสด (฿)',
+    'ยอดเครดิต (฿)',
+    'จำนวนบิล',
+    'จำนวนชิ้น',
+    'สัดส่วนทั้งปี',
+    'อัตราเก็บเงินสด',
+    'หมายเหตุ',
+  ];
+  const mhRow = dash.getRow(curRow);
+  mDashHeaders.forEach((h, i) => {
+    const cell = mhRow.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { vertical: 'middle', horizontal: i === 0 ? 'center' : i === 1 || i === 9 ? 'left' : 'right' };
+  });
+  styleTableHeaderRow(mhRow, 1, 10, 'FFE4F2FC', 'FF235D8A');
+  curRow++;
+
+  const mFirst = curRow;
+  view.monthlyRows.forEach((m, idx) => {
+    const r = dash.getRow(curRow);
+    r.height = 20;
+    const zebra = idx % 2 === 1;
+    const tot = satangToBaht(m.totalSatang);
+    const csh = satangToBaht(m.cashSatang);
+    const crd = satangToBaht(m.creditSatang);
+    const cashRatio = tot > 0 ? csh / tot : 0;
+    const isSelected = monthFilter === m.month;
+
+    r.getCell(1).value = m.month;
+    styleDataCell(r.getCell(1), { zebra, align: 'center', fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    r.getCell(2).value = m.fullLabel;
+    styleDataCell(r.getCell(2), { zebra, align: 'left', bold: isSelected || tot > 0, fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    r.getCell(3).value = tot;
+    styleDataCell(r.getCell(3), { zebra, align: 'right', bold: true, numFmt: '#,##0', fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    r.getCell(4).value = csh;
+    styleDataCell(r.getCell(4), { zebra, align: 'right', colorArgb: 'FF1F6F56', numFmt: '#,##0', fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    r.getCell(5).value = crd;
+    styleDataCell(r.getCell(5), { zebra, align: 'right', colorArgb: crd > 0 ? 'FFA63C60' : 'FF6E6771', numFmt: '#,##0', fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    r.getCell(6).value = m.billsCount;
+    styleDataCell(r.getCell(6), { zebra, align: 'right', numFmt: '#,##0', fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    r.getCell(7).value = m.units;
+    styleDataCell(r.getCell(7), { zebra, align: 'right', numFmt: '#,##0', fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    r.getCell(8).value = m.sharePct / 100;
+    styleDataCell(r.getCell(8), { zebra, align: 'right', numFmt: '0.0%', fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    r.getCell(9).value = cashRatio;
+    styleDataCell(r.getCell(9), { zebra, align: 'right', numFmt: '0.0%', fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    r.getCell(10).value = isSelected ? 'เดือนที่เลือกดูรายงาน' : tot > 0 ? 'มีรายการขาย' : '-';
+    styleDataCell(r.getCell(10), { zebra, align: 'center', colorArgb: isSelected ? 'FF4B368A' : 'FF6E6771', fillArgb: isSelected ? 'FFEDE9FE' : undefined });
+
+    curRow++;
+  });
+  const mLast = curRow - 1;
+  const mtRow = dash.getRow(curRow);
+  mtRow.getCell(1).value = '';
+  mtRow.getCell(2).value = `รวมทั้งปี (${yearLabel})`;
+  mtRow.getCell(3).value = { formula: `SUM(C${mFirst}:C${mLast})` };
+  mtRow.getCell(3).numFmt = '"฿"#,##0';
+  mtRow.getCell(4).value = { formula: `SUM(D${mFirst}:D${mLast})` };
+  mtRow.getCell(4).numFmt = '"฿"#,##0';
+  mtRow.getCell(5).value = { formula: `SUM(E${mFirst}:E${mLast})` };
+  mtRow.getCell(5).numFmt = '"฿"#,##0';
+  mtRow.getCell(6).value = { formula: `SUM(F${mFirst}:F${mLast})` };
+  mtRow.getCell(6).numFmt = '#,##0';
+  mtRow.getCell(7).value = { formula: `SUM(G${mFirst}:G${mLast})` };
+  mtRow.getCell(7).numFmt = '#,##0';
+  mtRow.getCell(8).value = { formula: `SUM(H${mFirst}:H${mLast})` };
+  mtRow.getCell(8).numFmt = '0.0%';
+  mtRow.getCell(9).value = { formula: `IF(C${curRow}>0,D${curRow}/C${curRow},0)` };
+  mtRow.getCell(9).numFmt = '0.0%';
+  mtRow.getCell(10).value = '';
+  styleTotalRow(mtRow, 1, 10);
+  for (let c = 3; c <= 9; c++) {
+    mtRow.getCell(c).alignment = { vertical: 'middle', horizontal: 'right' };
+  }
+
+  // =========================================================================
+  // SHEET 2: สรุปรายเดือน (Detail Sheet with Freeze & AutoFilter)
+  // =========================================================================
+  const wsMonthly = wb.addWorksheet('สรุปรายเดือน', {
+    properties: { tabColor: { argb: 'FFA5DFC7' } },
+    views: [{ state: 'frozen', ySplit: 3 }],
+  });
+  wsMonthly.columns = [
+    { width: 18 },
+    { width: 20 },
+    { width: 20 },
+    { width: 22 },
+    { width: 14 },
+    { width: 18 },
+    { width: 14 },
+  ];
+  drawHeroBanner(wsMonthly, `สรุปยอดขายรายเดือน — ${yearLabel}`, `ช่วงข้อมูล: ${periodLabel} · อัปเดต ${generatedAt}`, 7);
+  wsMonthly.views = [{ state: 'frozen', ySplit: 4, showGridLines: true }];
+
+  const mHead = wsMonthly.getRow(4);
+  ['เดือน', 'ยอดขายรวม (บาท)', 'ยอดเงินสด (บาท)', 'ยอดเครดิต/ค้างชำระ (บาท)', 'จำนวนบิล', 'จำนวนชิ้นที่ขาย', 'สัดส่วน (%)'].forEach((h, i) => {
+    const cell = mHead.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { vertical: 'middle', horizontal: i === 0 ? 'left' : 'right' };
+  });
+  styleTableHeaderRow(mHead, 1, 7, 'FFE3F6EE', 'FF1F6F56');
+
+  view.monthlyRows.forEach((m, idx) => {
+    const r = wsMonthly.getRow(5 + idx);
+    r.height = 21;
+    const zebra = idx % 2 === 1;
+    r.getCell(1).value = m.fullLabel;
+    styleDataCell(r.getCell(1), { zebra, align: 'left', bold: true });
+    r.getCell(2).value = satangToBaht(m.totalSatang);
+    styleDataCell(r.getCell(2), { zebra, align: 'right', bold: true, numFmt: '#,##0' });
+    r.getCell(3).value = satangToBaht(m.cashSatang);
+    styleDataCell(r.getCell(3), { zebra, align: 'right', colorArgb: 'FF1F6F56', numFmt: '#,##0' });
+    r.getCell(4).value = satangToBaht(m.creditSatang);
+    styleDataCell(r.getCell(4), { zebra, align: 'right', colorArgb: 'FFA63C60', numFmt: '#,##0' });
+    r.getCell(5).value = m.billsCount;
+    styleDataCell(r.getCell(5), { zebra, align: 'right', numFmt: '#,##0' });
+    r.getCell(6).value = m.units;
+    styleDataCell(r.getCell(6), { zebra, align: 'right', numFmt: '#,##0' });
+    r.getCell(7).value = m.sharePct / 100;
+    styleDataCell(r.getCell(7), { zebra, align: 'right', numFmt: '0.00%' });
+  });
+
+  const mSumRow = wsMonthly.getRow(17);
+  mSumRow.getCell(1).value = `รวมทั้งปี (${yearLabel})`;
+  mSumRow.getCell(2).value = { formula: 'SUM(B5:B16)' };
+  mSumRow.getCell(2).numFmt = '"฿"#,##0';
+  mSumRow.getCell(3).value = { formula: 'SUM(C5:C16)' };
+  mSumRow.getCell(3).numFmt = '"฿"#,##0';
+  mSumRow.getCell(4).value = { formula: 'SUM(D5:D16)' };
+  mSumRow.getCell(4).numFmt = '"฿"#,##0';
+  mSumRow.getCell(5).value = { formula: 'SUM(E5:E16)' };
+  mSumRow.getCell(5).numFmt = '#,##0';
+  mSumRow.getCell(6).value = { formula: 'SUM(F5:F16)' };
+  mSumRow.getCell(6).numFmt = '#,##0';
+  mSumRow.getCell(7).value = { formula: 'SUM(G5:G16)' };
+  mSumRow.getCell(7).numFmt = '0.00%';
+  styleTotalRow(mSumRow, 1, 7);
+  for (let c = 2; c <= 7; c++) mSumRow.getCell(c).alignment = { vertical: 'middle', horizontal: 'right' };
+
+  // =========================================================================
+  // SHEETS 3 & 4: ลูกค้าสำคัญ 10 ราย & ลูกค้าทั้งหมด (12-month horizontal breakdown)
+  // =========================================================================
+  const appendCustomerSheet = (sheetTitle: string, rows: CustomerAnnualSummaryRow[], tabHex: string) => {
+    const ws = wb.addWorksheet(sheetTitle, {
+      properties: { tabColor: { argb: tabHex } },
+    });
+    const totalCols = 21;
+    ws.columns = [
+      { width: 8 },
+      { width: 24 },
+      { width: 20 },
+      ...THAI_MONTHS_SHORT.map(() => ({ width: 13 })),
+      { width: 18 },
+      { width: 16 },
+      { width: 18 },
+      { width: 11 },
+      { width: 11 },
+      { width: 12 },
+    ];
+    drawHeroBanner(ws, `${sheetTitle} — ${yearLabel} (${periodLabel})`, `ตารางสรุปยอดซื้อรายเดือน แยกเงินสด / ค้างชำระ (เครดิต)`, totalCols);
+    ws.views = [{ state: 'frozen', xSplit: 2, ySplit: 4, showGridLines: true }];
+
+    const headers = [
+      'อันดับ',
+      'ชื่อลูกค้า',
+      'กลุ่ม',
+      ...THAI_MONTHS_SHORT,
+      'ยอดซื้อรวม (฿)',
+      'เงินสด (฿)',
+      'ค้างชำระ/เครดิต (฿)',
+      'จำนวนบิล',
+      'จำนวนชิ้น',
+      'สัดส่วน',
+    ];
+    const hR = ws.getRow(4);
+    headers.forEach((h, i) => {
+      const cell = hR.getCell(i + 1);
+      cell.value = h;
+      cell.alignment = { vertical: 'middle', horizontal: i === 0 ? 'center' : i <= 2 ? 'left' : 'right' };
+    });
+    styleTableHeaderRow(hR, 1, totalCols);
+
+    rows.forEach((c, idx) => {
+      const r = ws.getRow(5 + idx);
+      r.height = 20;
+      const zebra = idx % 2 === 1;
+      r.getCell(1).value = idx + 1;
+      styleDataCell(r.getCell(1), { zebra, align: 'center' });
+      r.getCell(2).value = c.customerName;
+      styleDataCell(r.getCell(2), { zebra, align: 'left', bold: true });
+      r.getCell(3).value = c.isKey10 ? 'ลูกค้าสำคัญ 10 ราย' : 'ลูกค้าทั่วไป';
+      styleDataCell(r.getCell(3), { zebra, align: 'left', colorArgb: c.isKey10 ? 'FF4B368A' : 'FF6E6771' });
+
+      c.monthlySatang.forEach((mVal, mIdx) => {
+        const valBaht = satangToBaht(mVal);
+        const cell = r.getCell(4 + mIdx);
+        cell.value = valBaht;
+        styleDataCell(cell, {
+          zebra,
+          align: 'right',
+          colorArgb: valBaht > 0 ? 'FF242126' : 'FFB0A9B8',
+          numFmt: '#,##0',
+        });
+      });
+
+      const totB = satangToBaht(c.totalSatang);
+      const cashB = satangToBaht(c.cashSatang);
+      const credB = satangToBaht(c.creditSatang);
+
+      r.getCell(16).value = totB;
+      styleDataCell(r.getCell(16), { zebra, align: 'right', bold: true, numFmt: '#,##0' });
+      r.getCell(17).value = cashB;
+      styleDataCell(r.getCell(17), { zebra, align: 'right', colorArgb: 'FF1F6F56', numFmt: '#,##0' });
+      r.getCell(18).value = credB;
+      styleDataCell(r.getCell(18), { zebra, align: 'right', colorArgb: credB > 0 ? 'FFA63C60' : 'FF6E6771', numFmt: '#,##0' });
+      r.getCell(19).value = c.billsCount;
+      styleDataCell(r.getCell(19), { zebra, align: 'right', numFmt: '#,##0' });
+      r.getCell(20).value = c.units;
+      styleDataCell(r.getCell(20), { zebra, align: 'right', numFmt: '#,##0' });
+      r.getCell(21).value = c.sharePct / 100;
+      styleDataCell(r.getCell(21), { zebra, align: 'right', numFmt: '0.00%' });
+    });
+
+    if (rows.length > 0) {
+      const sumR = ws.getRow(5 + rows.length);
+      const lastR = 4 + rows.length;
+      sumR.getCell(1).value = '';
+      sumR.getCell(2).value = `รวมทั้งหมด (${rows.length} ราย)`;
+      sumR.getCell(3).value = '';
+      for (let col = 4; col <= 21; col++) {
+        const colLetter = ws.getColumn(col).letter;
+        sumR.getCell(col).value = { formula: `SUM(${colLetter}5:${colLetter}${lastR})` };
+        sumR.getCell(col).numFmt = col === 21 ? '0.00%' : col >= 16 && col <= 18 ? '"฿"#,##0' : '#,##0';
+        sumR.getCell(col).alignment = { vertical: 'middle', horizontal: 'right' };
+      }
+      styleTotalRow(sumR, 1, totalCols);
+    }
+  };
+
+  appendCustomerSheet('ลูกค้าสำคัญ_10ราย', key10Rows, 'FFD8B7EA');
+  appendCustomerSheet('ลูกค้าทั้งหมด', view.customerRows, 'FFAAD5F5');
+
+  // =========================================================================
+  // SHEET 5: Top 10 สินค้าขายดี
+  // =========================================================================
+  const wsProd = wb.addWorksheet('Top10_สินค้าขายดี', {
+    properties: { tabColor: { argb: 'FFF7B9CC' } },
+  });
+  wsProd.columns = [
+    { width: 9 },
+    { width: 28 },
+    { width: 12 },
+    { width: 16 },
+    { width: 20 },
+    { width: 18 },
+    { width: 15 },
+    { width: 22 },
+  ];
+  drawHeroBanner(wsProd, `สินค้าขายดีที่สุด 10 อันดับแรก (${yearLabel} · ${periodLabel})`, `จัดอันดับตามยอดขายรวมและจำนวนชิ้น`, 8);
+  wsProd.views = [{ state: 'frozen', ySplit: 4, showGridLines: true }];
+
+  const pHead = wsProd.getRow(4);
+  ['อันดับ', 'สินค้า', 'หน่วย', 'จำนวนที่ขาย', 'ยอดขายรวม (บาท)', 'ราคาเฉลี่ย/หน่วย (บาท)', 'สัดส่วนรายได้', 'ลูกค้าที่ซื้อเด่น'].forEach((h, i) => {
+    const cell = pHead.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { vertical: 'middle', horizontal: i === 0 || i === 2 ? 'center' : i === 1 || i === 7 ? 'left' : 'right' };
+  });
+  styleTableHeaderRow(pHead, 1, 8, 'FFFDE8EE', 'FFA63C60');
+
+  view.top10Products.forEach((p, idx) => {
+    const r = wsProd.getRow(5 + idx);
+    r.height = 21;
+    const zebra = idx % 2 === 1;
+    r.getCell(1).value = p.rank;
+    styleDataCell(r.getCell(1), { zebra, align: 'center', bold: true });
+    r.getCell(2).value = p.productName;
+    styleDataCell(r.getCell(2), { zebra, align: 'left', bold: true });
+    r.getCell(3).value = p.unit;
+    styleDataCell(r.getCell(3), { zebra, align: 'center' });
+    r.getCell(4).value = p.units;
+    styleDataCell(r.getCell(4), { zebra, align: 'right', bold: true, colorArgb: 'FF4B368A', numFmt: '#,##0' });
+    r.getCell(5).value = satangToBaht(p.totalSatang);
+    styleDataCell(r.getCell(5), { zebra, align: 'right', bold: true, numFmt: '#,##0' });
+    r.getCell(6).value = satangToBaht(p.avgPriceSatang);
+    styleDataCell(r.getCell(6), { zebra, align: 'right', numFmt: '#,##0' });
+    r.getCell(7).value = p.sharePct / 100;
+    styleDataCell(r.getCell(7), { zebra, align: 'right', numFmt: '0.00%' });
+    r.getCell(8).value = p.topCustomer;
+    styleDataCell(r.getCell(8), { zebra, align: 'left', colorArgb: 'FF1F6F56' });
+  });
+
+  if (view.top10Products.length > 0) {
+    const pSum = wsProd.getRow(5 + view.top10Products.length);
+    const lastP = 4 + view.top10Products.length;
+    pSum.getCell(1).value = '';
+    pSum.getCell(2).value = `รวม Top ${view.top10Products.length} สินค้า`;
+    pSum.getCell(3).value = '';
+    pSum.getCell(4).value = { formula: `SUM(D5:D${lastP})` };
+    pSum.getCell(4).numFmt = '#,##0';
+    pSum.getCell(5).value = { formula: `SUM(E5:E${lastP})` };
+    pSum.getCell(5).numFmt = '"฿"#,##0';
+    pSum.getCell(6).value = '';
+    pSum.getCell(7).value = { formula: `SUM(G5:G${lastP})` };
+    pSum.getCell(7).numFmt = '0.00%';
+    pSum.getCell(8).value = '';
+    styleTotalRow(pSum, 1, 8);
+    [4, 5, 7].forEach((c) => (pSum.getCell(c).alignment = { vertical: 'middle', horizontal: 'right' }));
+  }
+
+  await downloadExcelWorkbook(wb, `LuxuryWatch_AnnualDashboard_${yearLabel}_${periodLabel}.xlsx`);
 }
 
 /**
