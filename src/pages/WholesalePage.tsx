@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Truck, XCircle, RotateCcw, PackageCheck } from 'lucide-react';
+import { Plus, Truck, XCircle, RotateCcw, PackageCheck, FileSpreadsheet } from 'lucide-react';
 import { useStoreData } from '../contexts/StoreDataContext';
 import { useAuth } from '../contexts/AuthContext';
 import { resolveCustomerProductPrice } from '../services/customerService';
@@ -9,6 +9,7 @@ import {
   getSaleItems,
   shipWholesaleOrder,
 } from '../services/salesService';
+import { exportSalesListExcel } from '../services/annualExportService';
 import type { PaymentMethod, Sale, SaleItem } from '../types/domain';
 import { bahtToSatang, formatNumber, formatTHB, formatThaiDate, satangToBaht } from '../utils/formatters';
 
@@ -29,6 +30,7 @@ export function WholesalePage({ mode }: WholesalePageProps) {
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<{ productId: string; quantity: number; unitPriceSatang: number }[]>([]);
   const [busy, setBusy] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   // Partial Shipment Modal State
@@ -134,6 +136,21 @@ export function WholesalePage({ mode }: WholesalePageProps) {
     }
   };
 
+  const handleExportSalesExcel = async () => {
+    if (exportingExcel) return;
+    setExportingExcel(true);
+    setMsg(null);
+    try {
+      await exportSalesListExcel(filteredSales, {
+        modeLabel: mode === 'wholesale' ? 'ขายส่งและส่งบางส่วน' : 'รายการขายทั้งหมด',
+      });
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'ส่งออก Excel ไม่สำเร็จ');
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -145,15 +162,25 @@ export function WholesalePage({ mode }: WholesalePageProps) {
             จองสต๊อกเมื่อยืนยันใบสั่งขาย และตัดสต๊อกจริงตามจำนวนที่จัดส่ง (ป้องกันตัดสต๊อกซ้ำ)
           </p>
         </div>
-        {canSell && (
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
-            onClick={() => setCreating(!creating)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] text-xs font-medium cursor-pointer"
+            onClick={() => void handleExportSalesExcel()}
+            disabled={exportingExcel}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#2B7A62] hover:bg-[#236651] text-white text-xs font-medium cursor-pointer disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
           >
-            <Plus className="w-4 h-4" />
-            <span>สร้างใบสั่งขายส่งใหม่</span>
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>{exportingExcel ? 'กำลังสร้างไฟล์ Excel...' : 'Export Excel (.xlsx) พร้อมแดชบอร์ด & สูตร'}</span>
           </button>
-        )}
+          {canSell && (
+            <button
+              onClick={() => setCreating(!creating)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>สร้างใบสั่งขายส่งใหม่</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {msg && (

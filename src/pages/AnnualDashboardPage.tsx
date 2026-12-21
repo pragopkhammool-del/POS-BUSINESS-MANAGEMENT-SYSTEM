@@ -73,7 +73,8 @@ function formatCompactBahtLabel(baht: number): string {
 
 export function AnnualDashboardPage() {
   const { firebaseUser, canManage } = useAuth();
-  const { monthlyLedgers: firestoreLedgers, refreshAll } = useStoreData();
+  const { monthlyLedgers: firestoreLedgers, sales, refreshAll } = useStoreData();
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const [parsedDataset, setParsedDataset] = useState<ParsedLedgerDataset | null>(null);
   const [parseLoading, setParseLoading] = useState(true);
@@ -232,6 +233,20 @@ export function AnnualDashboardPage() {
     }
   };
 
+  const handleExportExcel = async () => {
+    if (activeLedgers.length === 0 || exportingExcel) return;
+    setExportingExcel(true);
+    try {
+      await exportAnnualReportExcel(activeLedgers, selectedYear, selectedMonth, {
+        sales,
+        datasetLines: parsedDataset?.lines,
+        datasetBills: parsedDataset?.bills,
+      });
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
   const yearLabel = selectedYear === 'all' ? 'ทุกปี' : `พ.ศ. ${Number(selectedYear) + 543}`;
   const monthLabel = selectedMonth === 'all' ? 'ทั้งหมด (12 เดือน)' : `เดือน${THAI_MONTHS_FULL[selectedMonth - 1]}`;
   const cashPct = view.totalSalesSatang > 0 ? (view.cashSalesSatang / view.totalSalesSatang) * 100 : 0;
@@ -268,12 +283,12 @@ export function AnnualDashboardPage() {
             </button>
 
             <button
-              onClick={() => exportAnnualReportExcel(activeLedgers, selectedYear, selectedMonth)}
-              disabled={activeLedgers.length === 0}
+              onClick={() => void handleExportExcel()}
+              disabled={activeLedgers.length === 0 || exportingExcel}
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#2B7A62] hover:bg-[#236651] text-white text-xs font-medium cursor-pointer disabled:opacity-45 transition-colors whitespace-nowrap shrink-0"
             >
               <FileSpreadsheet className="w-4 h-4" />
-              <span>Export Excel (.xlsx)</span>
+              <span>{exportingExcel ? 'กำลังสร้างไฟล์ Excel...' : 'Export Excel (.xlsx)'}</span>
             </button>
 
             <button

@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs';
 
 export interface PastelCardSpec {
   label: string;
-  value: number | string;
+  value: ExcelJS.CellValue;
   sub: string;
   numFmt?: string;
   palette: 'lavender' | 'mint' | 'rose' | 'butter' | 'sky' | 'peach';
