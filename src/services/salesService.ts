@@ -392,6 +392,7 @@ export interface CreateBackdatedSaleInput {
   paidAmountBaht: number;
   billDiscountBaht?: number;
   shippingBaht?: number;
+  serviceFeeBaht?: number;
   refBillNo?: string;
   note?: string;
   deductStock: boolean;
@@ -546,7 +547,8 @@ export async function createBackdatedSaleTransaction(
   const subtotalSatang = normalizedLines.reduce((s, l) => s + l.lineTotalSatang, 0);
   const billDiscountSatang = bahtToSatang(input.billDiscountBaht || 0);
   const shippingSatang = bahtToSatang(input.shippingBaht || 0);
-  const grandTotalSatang = Math.max(0, subtotalSatang - billDiscountSatang + shippingSatang);
+  const serviceFeeSatang = bahtToSatang(input.serviceFeeBaht || 0);
+  const grandTotalSatang = Math.max(0, subtotalSatang - billDiscountSatang + shippingSatang + serviceFeeSatang);
 
   const isCreditMethod = input.paymentMethod === 'credit';
   const rawPaidSatang = isCreditMethod
@@ -619,7 +621,7 @@ export async function createBackdatedSaleTransaction(
         subtotalSatang,
         discountSatang: billDiscountSatang,
         shippingSatang,
-        serviceFeeSatang: 0,
+        serviceFeeSatang,
         taxSatang: 0,
         grandTotalSatang,
         paidAmountSatang,

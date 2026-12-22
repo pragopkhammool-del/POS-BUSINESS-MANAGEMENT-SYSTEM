@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   ScanBarcode,
   Wallet,
+  CalendarClock,
 } from 'lucide-react';
 import { useStoreData } from '../contexts/StoreDataContext';
 import { useAuth } from '../contexts/AuthContext';
@@ -20,11 +21,27 @@ import type { Customer, PaymentMethod, Product } from '../types/domain';
 import { resolveCustomerProductPrice, saveCustomer } from '../services/customerService';
 import {
   createSaleTransaction,
+  createBackdatedSaleTransaction,
   getOpenCashSession,
   openCashRegisterSession,
   closeCashRegisterSession,
 } from '../services/salesService';
-import { bahtToSatang, formatNumber, formatTHB, getBangkokDateParts, satangToBaht } from '../utils/formatters';
+import {
+  bahtToSatang,
+  formatNumber,
+  formatTHB,
+  formatThaiDate,
+  getBangkokDateParts,
+  hashThaiOrAsciiId,
+  satangToBaht,
+} from '../utils/formatters';
+
+function getOffsetBangkokDate(daysOffset: number): string {
+  const { dateKey } = getBangkokDateParts();
+  const d = new Date(`${dateKey}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + daysOffset);
+  return d.toISOString().slice(0, 10);
+}
 
 interface CartLine {
   product: Product;
@@ -57,6 +74,10 @@ export function PosPage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
   const [paidBahtInput, setPaidBahtInput] = useState<string>('');
   const [note, setNote] = useState('');
+  const todayKey = useMemo(() => getBangkokDateParts().dateKey, []);
+  const [saleDateKey, setSaleDateKey] = useState<string>(todayKey);
+  const [deductStockOnBackdate, setDeductStockOnBackdate] = useState<boolean>(false);
+  const isBackdatedSale = saleDateKey !== todayKey;
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err' | 'warn'; msg: string } | null>(null);
 
@@ -64,6 +85,7 @@ export function PosPage() {
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [receiptDoc, setReceiptDoc] = useState<{
     documentNumber: string;
+    dateKey: string;
     customerName: string;
     lines: CartLine[];
     grandTotalSatang: number;
@@ -140,7 +162,8 @@ export function PosPage() {
     const avail = getAvailableQty(product.id);
     const existing = cart.find((l) => l.product.id === product.id);
     const nextQty = (existing?.quantity || 0) + 1;
-    if (nextQty > avail) {
+    const enforceStock = !isBackdatedSale || deductStockOnBackdate;
+    if (enforceStock && nextQty > avail) {
       setFeedback({ type: 'warn', msg: `สินค้า ${product.name} มีพร้อมขาย ${avail} ${product.unit}` });
       return;
     }
@@ -231,7 +254,10 @@ export function PosPage() {
       return;
     }
 
-    const custId = selectedCustomer?.id || customers[0]?.id;
+    const custId =
+      selectedCustomer?.id ||
+      customers[0]?.id ||
+      (isBackdatedSale ? hashThaiOrAsciiId('cust', 'ขายหน้าร้าน') : '');
     const custName = selectedCustomer?.name || customers[0]?.name || 'ลูกค้าหน้าร้าน';
     if (!custId) {
       setFeedback({ type: 'err', msg: 'กรุณาสร้างลูกค้าอย่างน้อย 1 ราย (เช่น ลูกค้าหน้าร้าน) ก่อนเปิดบิล' });
@@ -249,12 +275,68 @@ export function PosPage() {
     setFeedback(null);
 
     try {
-      const idempotencyKey = `pos_${firebaseUser.uid}_${Date.now()}_${cart.length}`;
+      const idempotencyKey = `${isBackdatedSale ? 'posbd' : 'pos'}_${firebaseUser.uid}_${saleDateKey}_${Date.now()}_${cart.length}`;
+      const saleType = selectedCustomer?.customerGroup === 'wholesale' ? 'wholesale' : 'retail';
+
+      if (isBackdatedSale) {
+        const res = await createBackdatedSaleTransaction(firebaseUser.uid, {
+          dateKey: saleDateKey,
+          saleChannel: 'pos',
+          saleType,
+          customerId: custId,
+          customerName: custName,
+          paymentMethod,
+          paidAmountBaht: paidBaht,
+          billDiscountBaht,
+          shippingBaht,
+          serviceFeeBaht,
+          note,
+          deductStock: deductStockOnBackdate,
+          idempotencyKey,
+          lines: cart.map((l) => ({
+            productId: l.product.id,
+            sku: l.product.sku,
+            productName: l.product.name,
+            unit: l.product.unit,
+            quantity: l.quantity,
+            unitPriceSatang: l.unitPriceSatang,
+            discountSatang: bahtToSatang(l.lineDiscountBaht),
+          })),
+        });
+
+        setReceiptDoc({
+          documentNumber: res.documentNumber,
+          dateKey: saleDateKey,
+          customerName: custName,
+          lines: [...cart],
+          grandTotalSatang,
+          paidSatang: bahtToSatang(paidBaht),
+          paymentMethod,
+        });
+
+        setCart([]);
+        setBillDiscountBaht(0);
+        setShippingBaht(0);
+        setServiceFeeBaht(0);
+        setPaidBahtInput('');
+        setNote('');
+
+        setFeedback({
+          type: 'ok',
+          msg: `บันทึกขายย้อนหลัง ${res.documentNumber} วันที่ ${formatThaiDate(saleDateKey, 'BE')}${
+            deductStockOnBackdate ? ' และตัดสต๊อก' : ' (ไม่ตัดสต๊อก)'
+          } เข้าสู่สรุปยอดขายเรียบร้อยแล้ว`,
+        });
+        await refreshAll();
+        return;
+      }
+
       const res = await createSaleTransaction(firebaseUser.uid, {
         saleChannel: 'pos',
-        saleType: selectedCustomer?.customerGroup === 'wholesale' ? 'wholesale' : 'retail',
+        saleType,
         customerId: custId,
         customerName: custName,
+        dateKey: saleDateKey,
         discountBaht: billDiscountBaht,
         shippingBaht,
         serviceFeeBaht,
@@ -277,6 +359,7 @@ export function PosPage() {
 
       setReceiptDoc({
         documentNumber: res.documentNumber,
+        dateKey: saleDateKey,
         customerName: custName,
         lines: [...cart],
         grandTotalSatang,
@@ -407,7 +490,7 @@ export function PosPage() {
                 <button
                   key={p.id}
                   onClick={() => addToCart(p)}
-                  disabled={avail <= 0}
+                  disabled={(!isBackdatedSale || deductStockOnBackdate) && avail <= 0}
                   className="text-left bg-white dark:bg-[#18191E] border border-[#101014]/10 dark:border-white/10 rounded-xl overflow-hidden hover:border-[#C9A45C] transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed flex flex-col"
                 >
                   <div className="aspect-[4/3] w-full bg-[#101014]/5 dark:bg-white/5 overflow-hidden">
@@ -477,6 +560,74 @@ export function PosPage() {
               ))}
             </div>
           )}
+
+          {/* Sale Date Picker (supports backdated entries) */}
+          <div
+            className={`p-3 rounded-xl border space-y-2 ${
+              isBackdatedSale
+                ? 'bg-[#FFF7ED] dark:bg-[#C9A45C]/10 border-[#C9A45C]/60'
+                : 'bg-[#F5F3EE]/60 dark:bg-white/[0.03] border-[#101014]/10 dark:border-white/10'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#101014] dark:text-[#F5F3EE]">
+                <CalendarClock className="w-3.5 h-3.5 text-[#C9A45C]" />
+                <span>วันที่ขาย</span>
+              </span>
+              <span
+                className={`text-[11px] font-medium ${
+                  isBackdatedSale ? 'text-[#B45309] dark:text-[#F5C563]' : 'text-[#24262C]/60 dark:text-[#F5F3EE]/55'
+                }`}
+              >
+                {isBackdatedSale ? `ย้อนหลัง · ${formatThaiDate(saleDateKey, 'BE')}` : `วันนี้ · ${formatThaiDate(saleDateKey, 'BE')}`}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={saleDateKey}
+                onChange={(e) => {
+                  if (e.target.value) setSaleDateKey(e.target.value);
+                }}
+                className="flex-1 px-2.5 py-1.5 rounded-lg border border-[#101014]/15 dark:border-white/15 bg-white dark:bg-[#121318] text-xs font-mono focus:outline-none focus:border-[#C9A45C]"
+              />
+              {[
+                { label: 'วันนี้', offset: 0 },
+                { label: 'เมื่อวาน', offset: -1 },
+                { label: '2 วันก่อน', offset: -2 },
+              ].map((q) => {
+                const target = getOffsetBangkokDate(q.offset);
+                const active = saleDateKey === target;
+                return (
+                  <button
+                    key={q.label}
+                    type="button"
+                    onClick={() => setSaleDateKey(target)}
+                    className={`px-2 py-1.5 rounded-lg text-[11px] border cursor-pointer whitespace-nowrap transition-colors ${
+                      active
+                        ? 'bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] border-transparent font-medium'
+                        : 'border-[#101014]/15 dark:border-white/15 bg-white dark:bg-transparent text-[#24262C]/75 dark:text-[#F5F3EE]/70 hover:border-[#C9A45C]'
+                    }`}
+                  >
+                    {q.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {isBackdatedSale && (
+              <label className="flex items-center gap-2 text-[11px] text-[#78350F] dark:text-[#FDE68A] cursor-pointer pt-0.5">
+                <input
+                  type="checkbox"
+                  checked={deductStockOnBackdate}
+                  onChange={(e) => setDeductStockOnBackdate(e.target.checked)}
+                  className="accent-[#C9A45C]"
+                />
+                <span>ตัดสต๊อกสินค้าอัตโนมัติ (ปิดไว้หากนับสต๊อกปัจจุบันแล้ว)</span>
+              </label>
+            )}
+          </div>
 
           {/* Customer Selector */}
           <div className="flex items-center gap-2">
@@ -713,9 +864,17 @@ export function PosPage() {
             <button
               onClick={handleCheckout}
               disabled={submitting || cart.length === 0}
-              className="w-full py-3.5 rounded-lg bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014] text-sm font-semibold cursor-pointer hover:opacity-90 disabled:opacity-45"
+              className={`w-full py-3.5 rounded-lg text-sm font-semibold cursor-pointer hover:opacity-90 disabled:opacity-45 ${
+                isBackdatedSale
+                  ? 'bg-[#2B7A62] text-white'
+                  : 'bg-[#101014] dark:bg-[#C9A45C] text-white dark:text-[#101014]'
+              }`}
             >
-              {submitting ? 'กำลังบันทึกธุรกรรม...' : 'ยืนยันการขายและตัดสต๊อก'}
+              {submitting
+                ? 'กำลังบันทึกธุรกรรม...'
+                : isBackdatedSale
+                ? `บันทึกขายย้อนหลัง (${formatThaiDate(saleDateKey, 'BE')})${deductStockOnBackdate ? ' & ตัดสต๊อก' : ''}`
+                : 'ยืนยันการขายและตัดสต๊อก'}
             </button>
           </div>
         </div>
@@ -734,6 +893,7 @@ export function PosPage() {
               </button>
             </div>
             <div className="text-xs space-y-1 border-t border-b border-dashed border-[#101014]/20 dark:border-white/20 py-2">
+              <div>วันที่ขาย: {formatThaiDate(receiptDoc.dateKey, 'BE')}</div>
               <div>ลูกค้า: {receiptDoc.customerName}</div>
               <div>ชำระโดย: {receiptDoc.paymentMethod}</div>
               {receiptDoc.lines.map((l) => (

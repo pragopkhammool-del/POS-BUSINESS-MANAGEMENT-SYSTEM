@@ -1,6 +1,7 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -43,58 +44,170 @@ export async function listFinancialTransactions(maxCount = 250): Promise<Financi
   }
 }
 
-export async function createFinancialTransaction(
-  uid: string,
-  input: {
-    txType: 'income' | 'expense';
-    category: string;
-    title: string;
-    amountBaht: number;
-    paymentMethod: 'cash' | 'transfer' | 'qr' | 'card' | 'credit';
-    dateKey: string;
-    note?: string;
+export interface CreateFinancialTxInput {
+  txType: 'income' | 'expense';
+  category: string;
+  title: string;
+  amountBaht: number;
+  paymentMethod: 'cash' | 'transfer' | 'qr' | 'card' | 'credit';
+  dateKey: string;
+  note?: string;
+}
+
+export interface CustomFinanceCategories {
+  customIncomeCategories: string[];
+  customExpenseCategories: string[];
+}
+
+const FINANCE_CATEGORIES_DOC_ID = 'finance_categories';
+
+export async function getCustomFinanceCategories(): Promise<CustomFinanceCategories> {
+  const path = `settings/${FINANCE_CATEGORIES_DOC_ID}`;
+  try {
+    const snap = await getDoc(doc(db, 'settings', FINANCE_CATEGORIES_DOC_ID));
+    if (!snap.exists()) {
+      return { customIncomeCategories: [], customExpenseCategories: [] };
+    }
+    const data = snap.data();
+    return {
+      customIncomeCategories: Array.isArray(data.customIncomeCategories)
+        ? data.customIncomeCategories.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        : [],
+      customExpenseCategories: Array.isArray(data.customExpenseCategories)
+        ? data.customExpenseCategories.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        : [],
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
   }
-): Promise<string> {
-  const monthKey = input.dateKey.slice(0, 7);
-  const yearKey = input.dateKey.slice(0, 4);
-  await assertPeriodOpen(monthKey);
+}
 
-  const amountSatang = bahtToSatang(input.amountBaht);
-  if (amountSatang <= 0) throw new Error('จำนวนเงินต้องมากกว่า 0');
-
-  const txRef = doc(collection(db, 'financialTransactions'));
+export async function saveCustomFinanceCategories(
+  uid: string,
+  categories: CustomFinanceCategories
+): Promise<void> {
+  const path = `settings/${FINANCE_CATEGORIES_DOC_ID}`;
+  const cleanList = (arr: string[]) =>
+    Array.from(new Set(arr.map((s) => s.trim()).filter((s) => s.length > 0 && s.length <= 120)));
 
   try {
-    await runTransaction(db, async (tx) => {
-      tx.set(txRef, {
-        txType: input.txType,
-        category: input.category,
-        title: input.title.trim(),
-        amountSatang,
-        paymentMethod: input.paymentMethod,
-        dateKey: input.dateKey,
-        monthKey,
-        yearKey,
-        note: (input.note || '').slice(0, 500),
-        status: 'active',
+    await setDoc(
+      doc(db, 'settings', FINANCE_CATEGORIES_DOC_ID),
+      {
+        customIncomeCategories: cleanList(categories.customIncomeCategories),
+        customExpenseCategories: cleanList(categories.customExpenseCategories),
         storeId: DEFAULT_STORE_ID,
         createdBy: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-        schemaVersion: 1,
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function createFinancialTransaction(
+  uid: string,
+  input: CreateFinancialTxInput
+): Promise<string> {
+  const ids = await createFinancialTransactionsBatch(uid, [input]);
+  return ids[0];
+}
+
+/**
+ * Saves 1 or many income/expense items atomically inside a single transaction.
+ * Aggregates summary deltas per dateKey so multiple rows on the same date never collide.
+ */
+export async function createFinancialTransactionsBatch(
+  uid: string,
+  items: CreateFinancialTxInput[]
+): Promise<string[]> {
+  if (items.length === 0) throw new Error('กรุณาเพิ่มรายการอย่างน้อย 1 รายการ');
+
+  const uniqueMonths = Array.from(new Set(items.map((it) => it.dateKey.slice(0, 7))));
+  for (const m of uniqueMonths) {
+    await assertPeriodOpen(m);
+  }
+
+  const normalized = items.map((it) => {
+    const title = it.title.trim();
+    const category = it.category.trim();
+    const amountSatang = bahtToSatang(it.amountBaht);
+    if (!title) throw new Error('กรุณากรอกชื่อรายการให้ครบถ้วน');
+    if (!category) throw new Error('กรุณาเลือกหมวดหมู่ให้ครบถ้วน');
+    if (amountSatang <= 0) throw new Error(`จำนวนเงินของ "${title}" ต้องมากกว่า 0`);
+    return {
+      ...it,
+      title: title.slice(0, 200),
+      category: category.slice(0, 120),
+      amountSatang,
+      monthKey: it.dateKey.slice(0, 7),
+      yearKey: it.dateKey.slice(0, 4),
+      note: (it.note || '').slice(0, 500),
+    };
+  });
+
+  // Aggregate summary deltas per unique dateKey
+  const deltaByDate = new Map<
+    string,
+    { otherIncomeSatang: number; expenseSatang: number; collectedCashSatang: number }
+  >();
+  for (const it of normalized) {
+    const cur = deltaByDate.get(it.dateKey) || {
+      otherIncomeSatang: 0,
+      expenseSatang: 0,
+      collectedCashSatang: 0,
+    };
+    if (it.txType === 'income') {
+      cur.otherIncomeSatang += it.amountSatang;
+      if (it.paymentMethod !== 'credit') cur.collectedCashSatang += it.amountSatang;
+    } else {
+      cur.expenseSatang += it.amountSatang;
+    }
+    deltaByDate.set(it.dateKey, cur);
+  }
+
+  const createdIds: string[] = [];
+  const refs = normalized.map(() => {
+    const r = doc(collection(db, 'financialTransactions'));
+    createdIds.push(r.id);
+    return r;
+  });
+
+  try {
+    await runTransaction(db, async (tx) => {
+      normalized.forEach((it, idx) => {
+        tx.set(refs[idx], {
+          txType: it.txType,
+          category: it.category,
+          title: it.title,
+          amountSatang: it.amountSatang,
+          paymentMethod: it.paymentMethod,
+          dateKey: it.dateKey,
+          monthKey: it.monthKey,
+          yearKey: it.yearKey,
+          note: it.note,
+          status: 'active',
+          storeId: DEFAULT_STORE_ID,
+          createdBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+          schemaVersion: 1,
+        });
       });
 
-      applySummaryDeltaTx(tx, input.dateKey, DEFAULT_STORE_ID, {
-        otherIncomeSatang: input.txType === 'income' ? amountSatang : 0,
-        expenseSatang: input.txType === 'expense' ? amountSatang : 0,
-        collectedCashSatang:
-          input.txType === 'income' && input.paymentMethod !== 'credit' ? amountSatang : 0,
-      });
+      for (const [dKey, delta] of deltaByDate.entries()) {
+        applySummaryDeltaTx(tx, dKey, DEFAULT_STORE_ID, delta);
+      }
     });
 
-    return txRef.id;
+    return createdIds;
   } catch (err) {
-    if (err instanceof Error && err.message.includes('งวดบัญชี')) throw err;
+    if (err instanceof Error && (err.message.includes('งวดบัญชี') || err.message.includes('กรุณา') || err.message.includes('ต้องมากกว่า'))) {
+      throw err;
+    }
     handleFirestoreError(err, OperationType.CREATE, 'financialTransactions');
   }
 }
